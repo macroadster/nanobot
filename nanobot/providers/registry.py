@@ -645,7 +645,8 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
             allows_chat_fallback=False,
         ),
     ),
-    # Grok / xAI: API key (XAI_API_KEY) or OIDC via `grok login` (~/.grok/auth.json)
+    # Grok / xAI: API key (XAI_API_KEY) or OIDC via `grok login` (~/.grok/auth.json).
+    # Override endpoint with providers.grok.apiBase (e.g. https://cli-chat-proxy.grok.com/v1).
     ProviderSpec(
         name="grok",
         keywords=("grok", "xai"),
