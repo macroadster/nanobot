@@ -70,7 +70,7 @@ class ProviderSpec:
     settings_alias_for: str = ""  # compatibility alias grouped under this provider in Settings
 
     # "openai_compat" | "anthropic" | "azure_openai" | "openai_codex" | "xai_grok"
-    # | "github_copilot" | "bedrock"
+    # | "github_copilot" | "bedrock" | "grok"
     backend: str = "openai_compat"
 
     # extra env vars / request headers supplied by the provider integration.
@@ -645,6 +645,19 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
             allows_chat_fallback=False,
         ),
     ),
+    # Grok / xAI: API key (XAI_API_KEY) or OIDC via `grok login` (~/.grok/auth.json)
+    ProviderSpec(
+        name="grok",
+        keywords=("grok", "xai"),
+        env_key="XAI_API_KEY",
+        display_name="Grok (xAI)",
+        backend="grok",
+        default_api_base="https://api.x.ai/v1",
+        strip_model_prefix=True,
+        is_oauth=True,
+        supports_max_completion_tokens=True,
+    ),
+    # DeepSeek: OpenAI-compatible at api.deepseek.com
     ProviderSpec(
         name="deepseek",
         keywords=("deepseek",),

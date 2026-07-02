@@ -106,6 +106,13 @@ def _make_provider_core(
             default_model=model, provider_name=provider_name,
             model_api=setup.model_api,
         )
+    elif backend == "grok":
+        from nanobot.providers.grok_provider import GrokProvider
+
+        provider = GrokProvider(
+            default_model=model,
+            api_key=p.api_key if p else None,
+        )
     elif backend == "anthropic":
         from nanobot.providers.anthropic_provider import AnthropicProvider
 
