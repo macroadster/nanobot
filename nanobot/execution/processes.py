@@ -31,14 +31,22 @@ class ProcessTree:
 
     async def terminate(self) -> None:
         """Stop descendants even if the root has already exited."""
+        killed_group = False
         try:
             if self._job is not None:
                 self._job.terminate()
             else:
-                with suppress(ProcessLookupError):
+                # Session leader => pgid == pid; the group outlives a root
+                # that exited on its own, taking orphaned pipelines with it.
+                with suppress(ProcessLookupError, PermissionError):
                     os.killpg(self.process.pid, signal.SIGKILL)
+                    killed_group = True
             await _stop_root(self.process)
         finally:
+            if killed_group:
+                # Collect members that died without a living parent to wait()
+                # them (common after killpg on pipelines).
+                _reap_process_group(self.process.pid)
             _reap_pid(self.process.pid)
 
     def finish(self) -> None:
@@ -138,6 +146,33 @@ def _normalize_powershell_command(command: str) -> str:
 
     leading = command[: len(command) - len(stripped)]
     return f"{leading}& {stripped}"
+
+
+def _reap_process_group(pgid: int) -> None:
+    """Reap exited children that belonged to process group *pgid*.
+
+    After ``killpg``, pipeline members can die while their shell parent is
+    already dead, so they reparent (to PID 1 or a subreaper) as zombies.
+    ``waitid(P_PGID, ...)`` collects only that group — unlike
+    ``waitpid(-1)``, it does not race asyncio's child watcher for
+    unrelated ``create_subprocess_*`` children.
+    """
+    waitid = getattr(os, "waitid", None)
+    p_pgid = getattr(os, "P_PGID", None)
+    wexited = getattr(os, "WEXITED", None)
+    wnohang = getattr(os, "WNOHANG", None)
+    if waitid is None or p_pgid is None or wexited is None or wnohang is None:
+        return
+    while True:
+        try:
+            result = waitid(p_pgid, pgid, wexited | wnohang)
+        except (ChildProcessError, ProcessLookupError):
+            break
+        except OSError as exc:
+            logger.debug("_reap_process_group({}): {}", pgid, exc)
+            break
+        if result is None:
+            break
 
 
 def _reap_pid(pid: int) -> None:
