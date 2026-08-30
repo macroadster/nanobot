@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
@@ -20,7 +21,23 @@ from nanobot.agent.tools.runtime_control import (
 from nanobot.agent.tools.self_config import MyToolConfig
 
 if TYPE_CHECKING:
+    from nanobot.agent.stream_monitor import StreamMonitorStatus
     from nanobot.agent.tools.context import ToolContext
+
+
+def _is_stream_monitor_status(value: object) -> TypeGuard[StreamMonitorStatus]:
+    from nanobot.agent.stream_monitor import StreamMonitorStatus
+
+    return isinstance(value, StreamMonitorStatus)
+
+
+def _is_stream_monitor_status_snapshot(value: object) -> TypeGuard[Mapping[str, object]]:
+    if not isinstance(value, Mapping):
+        return False
+    return all(
+        field in value
+        for field in ("monitor_id", "label", "url", "task", "phase")
+    )
 
 
 def _is_string_mapping(value: object) -> TypeGuard[Mapping[str, object]]:
@@ -66,6 +83,7 @@ class MyTool(Tool):
     })
 
     READ_ONLY = frozenset({
+        "stream_monitors",  # live SSE monitors; replacing would break the system
         "tool_names",
         "exec_config",  # inspect allowed (e.g. check sandbox), modify blocked
         "web_config",  # inspect allowed (e.g. check enable), modify blocked
@@ -195,7 +213,51 @@ class MyTool(Tool):
 
 
     @staticmethod
+    def _format_stream_monitor(val: object) -> str:
+        if _is_stream_monitor_status(val):
+            monitor_id = val.monitor_id
+            label = val.label
+            phase = val.phase
+            dispatched = val.events_dispatched
+            seen = val.events_seen
+            last_event_at = val.last_event_at
+        elif _is_stream_monitor_status_snapshot(val):
+            monitor_id = val.get("monitor_id", "?")
+            label = val.get("label", "?")
+            phase = val.get("phase", "?")
+            dispatched = val.get("events_dispatched", 0)
+            seen = val.get("events_seen", 0)
+            last_event_at = val.get("last_event_at")
+        else:
+            return repr(val)
+        if isinstance(last_event_at, (int, float)):
+            last = f"{time.monotonic() - last_event_at:.0f}s ago"
+        else:
+            last = "none"
+        return (
+            f"Monitor [{monitor_id}] '{label}' "
+            f"phase={phase} events={dispatched}/{seen} last={last}"
+        )
+
+    @staticmethod
     def _format_value(val: Any, key: str = "") -> str:
+        if _is_stream_monitor_status(val) or _is_stream_monitor_status_snapshot(val):
+            return MyTool._format_stream_monitor(val)
+        if isinstance(val, Mapping) and set(val) == {"_task_statuses"}:
+            return MyTool._format_value(val["_task_statuses"], key)
+        if (
+            isinstance(val, Mapping)
+            and val
+            and (
+                _is_stream_monitor_status(next(iter(val.values())))
+                or _is_stream_monitor_status_snapshot(next(iter(val.values())))
+            )
+        ):
+            prefix = f"{key}: " if key else ""
+            lines = [f"{prefix}{len(val)} stream monitor(s):"]
+            for tid, st in val.items():
+                lines.append(f"  [{tid}] {MyTool._format_stream_monitor(st)}")
+            return "\n".join(lines)
         if isinstance(val, (str, int, float, bool, type(None))):
             r = repr(val)
             return f"{key}: {r}" if key else r
@@ -309,6 +371,7 @@ class MyTool(Tool):
             "max_tool_result_chars",
             "web_config",
             "exec_config",
+            "stream_monitors",
         ):
             parts.append(self._format_value(values[k], k))
         if snapshot.scratchpad:

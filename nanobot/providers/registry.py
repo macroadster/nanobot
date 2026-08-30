@@ -651,6 +651,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         name="grok",
         keywords=("grok", "xai"),
         env_key="XAI_API_KEY",
+        request_apis=("chat_completions",),
         display_name="Grok (xAI)",
         backend="grok",
         default_api_base="https://api.x.ai/v1",

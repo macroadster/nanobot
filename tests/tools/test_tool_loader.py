@@ -251,6 +251,22 @@ def test_cron_tool_create():
     assert isinstance(tool, CronTool)
 
 
+def test_monitor_tool_enabled_without_manager():
+    from nanobot.agent.tools.monitor import MonitorTool
+    mock_config = MagicMock()
+    ctx = ToolContext(config=mock_config, workspace="/tmp", stream_monitors=None)
+    assert MonitorTool.enabled(ctx) is False
+
+
+def test_monitor_tool_create():
+    from nanobot.agent.tools.monitor import MonitorTool
+    mock_mgr = MagicMock()
+    mock_config = MagicMock()
+    ctx = ToolContext(config=mock_config, workspace="/tmp", stream_monitors=mock_mgr)
+    tool = MonitorTool.create(ctx)
+    assert isinstance(tool, MonitorTool)
+
+
 def test_exec_tool_config_cls():
     from nanobot.agent.tools.shell import ExecTool, ExecToolConfig
     assert ExecTool.config_cls() is ExecToolConfig
@@ -420,6 +436,7 @@ def test_loader_registers_builtin_tools():
         workspace="/tmp",
         bus=MagicMock(),
         subagent_manager=MagicMock(),
+        stream_monitors=MagicMock(),
         cron_service=MagicMock(),
         timezone="UTC",
         runtime_control=MagicMock(),
@@ -432,7 +449,7 @@ def test_loader_registers_builtin_tools():
         "read_file", "write_file", "edit_file", "list_dir",
         "exec", "exec_session", "list_exec_sessions",
         "web_search", "web_fetch",
-        "message", "subagent", "cron",
+        "message", "subagent", "cron", "monitor",
         "my",
     }
     actual = set(registered)

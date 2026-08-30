@@ -28,6 +28,7 @@ from nanobot.agent.memory import Consolidator
 from nanobot.agent.model_runtime import ModelRuntimeResolver
 from nanobot.agent.pending_inputs import PendingInputs
 from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunResult, AgentRunSpec
+from nanobot.agent.stream_monitor import StreamMonitorManager
 from nanobot.agent.subagent import SubagentManager
 from nanobot.agent.tools.context import RequestContext, bind_request_context, reset_request_context
 from nanobot.agent.tools.exec_session import ExecSessionManager
@@ -406,6 +407,13 @@ class AgentLoop:
             consolidator=self.consolidator,
             session_manager=self.sessions,
         )
+        self.stream_monitors = StreamMonitorManager(
+            workspace=workspace,
+            bus=bus,
+            subagents=self.subagents,
+            parent_registry=self.tools,
+            mcp_servers=lambda: self.tools_config.mcp_servers,
+        )
         self._running = False
         self._runtime_context_providers: list[RuntimeContextProvider] = []
         self._active_tasks: dict[str, set[asyncio.Task[Any]]] = {}
@@ -655,6 +663,7 @@ class AgentLoop:
             workspace=str(self.workspace),
             bus=self.bus,
             subagent_manager=self.subagents,
+            stream_monitors=self.stream_monitors,
             cron_service=self.cron_service,
             exec_session_manager=self._exec_session_manager,
             sessions=self.sessions,
@@ -1692,6 +1701,7 @@ class AgentLoop:
 
         cleanup_steps = (
             self.subagents.close,
+            self.stream_monitors.close,
             self._exec_session_manager.close_all,
             self.runtime_resolver.aclose,
             self.sessions.state.aclose,

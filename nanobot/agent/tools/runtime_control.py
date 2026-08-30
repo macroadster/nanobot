@@ -39,6 +39,7 @@ RUNTIME_SNAPSHOT_KEYS = frozenset({
     "tool_names",
     "web_config",
     "exec_config",
+    "stream_monitors",
 })
 
 RUNTIME_COMMAND_KEYS = frozenset({
@@ -67,6 +68,7 @@ class RuntimeSnapshot:
     tool_names: list[str]
     web_config: dict[str, object]
     exec_config: dict[str, object]
+    stream_monitor_statuses: dict[str, dict[str, object]]
     scratchpad: dict[str, JsonValue]
     workspace_sandbox: dict[str, object]
 
@@ -85,6 +87,7 @@ class RuntimeSnapshot:
             "tool_names": self.tool_names,
             "web_config": self.web_config,
             "exec_config": self.exec_config,
+            "stream_monitors": {"_task_statuses": self.stream_monitor_statuses},
         }
         assert values.keys() == RUNTIME_SNAPSHOT_KEYS
         return values
@@ -222,6 +225,9 @@ class AgentRuntimeControl:
             tool_names=list(target.tool_names),
             web_config=_snapshot_web_config(target.web_config),
             exec_config=_snapshot_exec_config(target.exec_config),
+            stream_monitor_statuses=_snapshot_stream_monitor_statuses(
+                getattr(target, "stream_monitors", None),
+            ),
             scratchpad=_snapshot_json_mapping(self.__scratchpad),
             workspace_sandbox=self._workspace_sandbox().as_dict(),
         )
@@ -310,6 +316,37 @@ def _snapshot_exec_config(config: ExecToolConfig) -> dict[str, object]:
         "allowed_env_keys": list(config.allowed_env_keys),
         "allow_patterns": list(config.allow_patterns),
         "deny_patterns": list(config.deny_patterns),
+    }
+
+
+def _snapshot_stream_monitor_statuses(manager: object) -> dict[str, dict[str, object]]:
+    statuses = getattr(manager, "_task_statuses", None)
+    if not isinstance(statuses, Mapping):
+        return {}
+    return {
+        str(monitor_id): _snapshot_stream_monitor_status(status)
+        for monitor_id, status in statuses.items()
+        if _is_stream_monitor_status(status)
+    }
+
+
+def _is_stream_monitor_status(status: object) -> bool:
+    required = ("monitor_id", "label", "url", "task", "started_at", "phase")
+    return all(hasattr(status, name) for name in required)
+
+
+def _snapshot_stream_monitor_status(status: object) -> dict[str, object]:
+    return {
+        "monitor_id": getattr(status, "monitor_id", None),
+        "label": getattr(status, "label", None),
+        "url": getattr(status, "url", None),
+        "task": getattr(status, "task", None),
+        "started_at": getattr(status, "started_at", None),
+        "phase": getattr(status, "phase", None),
+        "events_seen": getattr(status, "events_seen", 0),
+        "events_dispatched": getattr(status, "events_dispatched", 0),
+        "last_event_at": getattr(status, "last_event_at", None),
+        "error": getattr(status, "error", None),
     }
 
 

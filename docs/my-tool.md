@@ -72,6 +72,7 @@ my(action="check", key="web_config.enable")
 | "Which project is active?" | `check("workspace_sandbox.workspace_root")` |
 | "Is file access restricted to the project?" | `check("workspace_sandbox.restrict_to_workspace")` |
 | "Show inspectable runtime settings" | `check()` |
+| "Are you watching a live stream?" | `check("stream_monitors")` — or call `monitor(action="list")` |
 
 `workspace` is a legacy display of the agent workspace, not the current project or an access grant. Use `workspace_sandbox` for the active project and file restriction. `exec_config` separately reports shell sandbox settings; shell binds do not grant file tools access.
 
@@ -194,6 +195,7 @@ Can be checked but not set:
 | Category | Attributes | Reason |
 |----------|-----------|--------|
 | Workspace access | `workspace_sandbox` | Shows the active project and file restriction; cannot change access |
+| Stream monitors | `stream_monitors` | Live SSE subscriptions; replacing breaks the system |
 | Execution config | `exec_config` | Can check sandbox/enable status, cannot change it |
 | Web config | `web_config` | Can check enable status, cannot change it |
 

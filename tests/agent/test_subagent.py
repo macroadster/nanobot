@@ -52,6 +52,7 @@ async def test_subagent_uses_tool_loader():
     assert not tools.has("send_session_message")
     assert not tools.has("read_session")
     assert not tools.has("my")
+    assert not tools.has("monitor")
 
 
 @pytest.mark.asyncio
