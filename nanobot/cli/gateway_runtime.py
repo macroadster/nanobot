@@ -19,7 +19,7 @@ from nanobot.agent.tools.image_generation import (
     register_image_generation_tool,
     reload_image_generation_tool,
 )
-from nanobot.agent.tools.mcp import MCPProvider
+from nanobot.agent.tools.mcp import MCPProvider, bind_mcp_provider
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.queue import MessageBus
@@ -975,6 +975,7 @@ def _run_claimed_gateway(
             console.print,
         )
         try:
+            bind_mcp_provider(mcp_provider)
             await agent.subagents.recover_interrupted()
             # Re-read once on first admission to close the watcher subscription window.
             agent.runtime_resolver.invalidate()
@@ -1003,6 +1004,26 @@ def _run_claimed_gateway(
                 if orphaned:
                     logger.info("Last local client disappeared; stopping on-demand gateway")
 
+            async def _reload_mcp_after_config_change() -> None:
+                try:
+                    from nanobot.config.loader import load_config
+
+                    fresh = load_config(Path(config_path))
+                    agent.tools_config.mcp_servers = dict(fresh.tools.mcp_servers)
+                except Exception:
+                    logger.exception("Could not refresh MCP server config from disk")
+                try:
+                    await mcp_provider.reload()
+                except Exception:
+                    logger.exception("MCP reload after config change failed")
+
+            def _on_config_change() -> None:
+                agent.invalidate_runtime_config()
+                asyncio.get_running_loop().create_task(
+                    _reload_mcp_after_config_change(),
+                    name="nanobot-mcp-config-reload",
+                )
+
             tasks.extend([
                 asyncio.create_task(
                     gateway_runtime.wait_for_shutdown_request(shutdown_event),
@@ -1011,7 +1032,7 @@ def _run_claimed_gateway(
                 asyncio.create_task(
                     watch_config_file(
                         Path(config_path),
-                        lambda: agent.invalidate_runtime_config(),
+                        _on_config_change,
                     ),
                     name="nanobot-config-watcher",
                 ),
@@ -1118,6 +1139,7 @@ def _run_claimed_gateway(
                 # runtime consumers have been cancelled and cleanup finished.
                 startup_gate.close()
                 restore_shutdown_handlers()
+                bind_mcp_provider(None)
 
     with webui_turn_coordinator.connected():
         if health_server_enabled:

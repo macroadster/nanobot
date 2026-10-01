@@ -90,6 +90,8 @@ describe("McpManagementDialog", () => {
     expect(within(dialog).getByRole("button", { name: "Remove connection" })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Reconnect" }));
     expect(onAction).toHaveBeenCalledWith("reconnect", "docs", {});
+    fireEvent.click(within(dialog).getByRole("button", { name: "Disable" }));
+    expect(onAction).toHaveBeenCalledWith("disable", "docs");
   });
 
   it.each(["streamableHttp", "sse"])("edits an existing %s proxy flag without restarting OAuth", (transport) => {

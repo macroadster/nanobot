@@ -19,7 +19,6 @@ interface SystemSettingsEffectsOptions {
 }
 
 const MCP_RUNTIME_STATUS_REFRESH_MS = 1_000;
-
 export function useSystemSettingsEffects({
   state,
   activeSection,

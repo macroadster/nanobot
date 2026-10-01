@@ -1,5 +1,6 @@
 import { pastedFilePath, PastedPathRange, type LocalAttachment } from "../../../../packages/client-events/attachments";
 import {
+  McpIcon,
   NewChatIcon,
   CompactIcon,
   StatusIcon,
@@ -283,6 +284,7 @@ const COMMAND_ICONS: Record<string, LucideIcon> = {
   "circle-help": HelpIcon,
   history: HistoryIcon,
   "rotate-cw": RestartIcon,
+  server: McpIcon,
   shield: RestrictedAccessIcon,
   sparkles: DreamIcon,
   square: StopIcon,
@@ -300,6 +302,7 @@ const BUILTIN_COMMAND_ICONS: Record<string, LucideIcon> = {
   "/dream": DreamIcon, "/dream-log": DreamLogIcon, "/dream-restore": RestoreMemoryIcon,
   "/dream-prompt": PromptTemplateIcon, "/evaluator-prompt": PromptTemplateIcon,
   "/skill": SkillsIcon, "/help": HelpIcon, "/pairing": PairingIcon,
+  "/mcp": McpIcon,
 };
 
 const SLASH_PALETTE_GAP_PX = 8;

@@ -625,22 +625,28 @@ function McpAppsCatalogRow({
   const proxyBusy = actionKey === `proxy:${preset.name}`;
   const busy = enableBusy || disableBusy || removeBusy || testBusy || reconnectBusy || toolsBusy || oauthBusy || proxyBusy;
   const agentPlugin = preset.source === "agent-plugin";
-  const toggleable = preset.enabled !== undefined;
+  const toggleable = agentPlugin;
+  const explicitlyDisabled = !agentPlugin && preset.installed && preset.enabled === false;
   const isOAuth = preset.auth === "oauth";
   const missingFields = preset.required_fields.filter((field) => field.required && !field.configured);
   const hasFields = preset.required_fields.length > 0;
   const needsSetupInput = missingFields.length > 0;
   const configuredInstalled = preset.installed && preset.configured;
   const readyInstalled = preset.enabled ?? configuredInstalled;
-  const runtimeConnected = !toggleable && preset.runtime_status === "connected";
-  const runtimeConnecting = !toggleable && preset.runtime_status === "connecting";
-  const runtimeFailed = !toggleable && preset.installed && preset.runtime_status === "failed";
+  const runtimeConnected = !toggleable && !explicitlyDisabled && preset.runtime_status === "connected";
+  const runtimeConnecting = !toggleable && !explicitlyDisabled && preset.runtime_status === "connecting";
+  const runtimeFailed = !toggleable
+    && !explicitlyDisabled
+    && preset.installed
+    && preset.runtime_status === "failed";
   const connecting = Boolean(oauthFlow) || (runtimeConnecting && configuredInstalled);
   const statusLabel = toggleable
     ? preset.enabled ? tx("settings.values.enabled", "Enabled") : tx("settings.values.disabled", "Disabled")
-    : runtimeConnected
-      ? tx("connection.open", "Connected")
-      : mcpPresetStatusLabel(preset.status, tx);
+    : explicitlyDisabled
+      ? tx("settings.mcp.disabled", "Disabled")
+      : runtimeConnected
+        ? tx("connection.open", "Connected")
+        : mcpPresetStatusLabel(preset.status, tx);
   const failureLabel = tx("settings.mcp.connectionFailed", "Connection failed.");
   const failureStatusLabel = failureLabel.replace(/[.!。！]+$/u, "");
   const description = tx(
@@ -706,7 +712,13 @@ function McpAppsCatalogRow({
               <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
             ) : null}
             <span className="truncate">
-              {connecting ? tx("settings.mcp.connectingLabel", "Connecting…") : runtimeFailed ? failureLabel : detail}
+              {connecting
+                ? tx("settings.mcp.connectingLabel", "Connecting…")
+                : explicitlyDisabled
+                  ? tx("settings.mcp.disabled", "Disabled")
+                  : runtimeFailed
+                    ? failureLabel
+                    : detail}
             </span>
             {!connecting && !runtimeFailed && agentPlugin && description && preset.requires ? (
               <span className="min-w-0 truncate">{preset.requires}</span>
@@ -716,12 +728,42 @@ function McpAppsCatalogRow({
         </button>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {oauthFlow ? (
-            <AppsActionButton
-              ariaLabel={tx("settings.actions.cancel", "Cancel")}
-              visibleLabel={tx("settings.actions.cancel", "Cancel")}
-              tone="danger"
-              onClick={onOAuthCancel}
-            />
+            <>
+              <AppsActionButton
+                ariaLabel={t("settings.mcp.connectingAccount", {
+                  name: preset.display_name,
+                  defaultValue: "Connecting {{name}}",
+                })}
+                visibleLabel={tx("settings.mcp.connectingLabel", "Connecting…")}
+                busy
+              />
+              <AppsActionButton
+                ariaLabel={tx("settings.actions.cancel", "Cancel")}
+                visibleLabel={tx("settings.actions.cancel", "Cancel")}
+                tone="danger"
+                onClick={onOAuthCancel}
+              />
+            </>
+          ) : explicitlyDisabled ? (
+            <>
+              <AppsActionButton
+                ariaLabel={tx("settings.mcp.enable", "Enable")}
+                visibleLabel={tx("settings.mcp.enable", "Enable")}
+                busy={enableBusy}
+                disabled={busy && !enableBusy}
+                onClick={() => onAction("enable", preset.name, values)}
+              />
+              <AppsActionButton
+                ariaLabel={t("settings.mcp.manageTitle", {
+                  name: preset.display_name,
+                  defaultValue: "Manage {{name}}",
+                })}
+                disabled={busy}
+                onClick={() => openManagement("overview")}
+              >
+                <SlidersHorizontal className="h-4 w-4" aria-hidden />
+              </AppsActionButton>
+            </>
           ) : runtimeConnecting && configuredInstalled ? (
             <AppsActionButton
               ariaLabel={tx("settings.mcp.remove", "Remove")}
@@ -1036,7 +1078,9 @@ function mcpPresetReady(preset: McpPresetInfo): boolean {
 }
 
 function appsReady(item: AppsCatalogItem): boolean {
-  return item.kind === "cli" ? item.app.installed : mcpPresetReady(item.preset);
+  if (item.kind === "cli") return item.app.installed;
+  if (item.preset.source === "agent-plugin") return item.preset.enabled === true;
+  return mcpPresetReady(item.preset);
 }
 
 function appsSearchText(item: AppsCatalogItem): string {

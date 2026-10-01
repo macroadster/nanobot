@@ -21,6 +21,9 @@ These commands work inside chat channels and interactive agent sessions:
 | `/dream-prompt` | Show how Dream is being guided for memory |
 | `/dream-prompt init` | Create an editable Dream memory guide at `prompts/dream.md` |
 | `/skill` | List enabled skills and their descriptions |
+| `/mcp` | List configured MCP servers and whether each one is enabled |
+| `/mcp enable <name>` | Enable a configured MCP server, or add a known preset |
+| `/mcp disable <name>` | Disable an MCP server without deleting its configuration |
 | `/trigger` | Show local trigger usage |
 | `/trigger <name>` | Create a named local trigger for the current chat/session |
 | `/pairing` | List pending pairing requests |
@@ -75,6 +78,18 @@ Switching changes the model used for future replies in this conversation and kee
 ## Goals
 
 Only you can cancel a goal: use `/cancel_goal`, or expand the goal in WebUI and select **Cancel goal**. Cancelling an active goal also stops its work; cancelling a blocked goal leaves unrelated replies running. Chat history is kept. Asking the agent to stop can block the goal, but does not cancel it.
+
+## MCP servers
+
+`/mcp` lists the servers saved in `tools.mcpServers` and whether each one is enabled, connected, or not responding.
+
+```text
+/mcp
+/mcp disable filesystem
+/mcp enable filesystem
+```
+
+Disable keeps the server's command, URL, headers, and tool allowlist in `config.json`. It disconnects the server until you enable it again. A known preset name can be enabled even when it is not in the config yet. The same switch is in the WebUI under **Apps → MCP**, and `enabled: false` on a server entry does the same thing from the config file.
 
 ## Local triggers
 

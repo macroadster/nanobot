@@ -2,7 +2,17 @@ import {
   AppActionsIcon,
 } from "@/components/icons/product-icons";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ExternalLink, Loader2, RotateCcw, Search, Server, Trash2, X } from "lucide-react";
+import {
+  Check,
+  ExternalLink,
+  Loader2,
+  PauseCircle,
+  RotateCcw,
+  Search,
+  Server,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
@@ -69,11 +79,13 @@ export function McpManagementDialog({
   const reconnectBusy = actionKey === `reconnect:${preset.name}`;
   const removeBusy = actionKey === `remove:${preset.name}`;
   const enableBusy = actionKey === `enable:${preset.name}`;
+  const disableBusy = actionKey === `disable:${preset.name}`;
   const toolsBusy = actionKey === `tools:${preset.name}`;
   const oauthBusy = actionKey === `oauth:${preset.name}`;
   const proxyBusy = actionKey === `proxy:${preset.name}`;
-  const busy = testBusy || reconnectBusy || removeBusy || enableBusy || toolsBusy || oauthBusy || proxyBusy;
-  const configuredInstalled = preset.installed && preset.configured;
+  const busy = testBusy || reconnectBusy || removeBusy || enableBusy || disableBusy || toolsBusy || oauthBusy || proxyBusy;
+  const serverEnabled = preset.enabled !== false;
+  const configuredInstalled = preset.installed && preset.configured && serverEnabled;
   const isOAuth = preset.auth === "oauth";
   const remote = preset.transport !== "stdio";
   const useProxy = values.use_proxy ?? String(preset.use_proxy ?? false);
@@ -240,6 +252,8 @@ export function McpManagementDialog({
               requiredFieldsComplete={requiredFieldsComplete}
               onFieldChange={onFieldChange}
               onConnect={connect}
+              onDisable={() => onAction("disable", preset.name)}
+              onEnable={() => onAction("enable", preset.name, values)}
               onRemove={() => {
                 onOpenChange(false);
                 onAction("remove", preset.name);
@@ -542,6 +556,8 @@ function ConnectionPanel({
   requiredFieldsComplete,
   onFieldChange,
   onConnect,
+  onDisable,
+  onEnable,
   onRemove,
 }: {
   preset: McpPresetInfo;
@@ -553,11 +569,14 @@ function ConnectionPanel({
   onConfigureProxy?: () => void;
   onFieldChange: (presetName: string, fieldName: string, value: string) => void;
   onConnect: () => void;
+  onDisable: () => void;
+  onEnable: () => void;
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
-  const configuredInstalled = preset.installed && preset.configured;
+  const serverEnabled = preset.enabled !== false;
+  const configuredInstalled = preset.installed && preset.configured && serverEnabled;
   const hasFields = preset.required_fields.length > 0;
   const authentication = preset.auth === "oauth"
     ? "OAuth"
@@ -692,8 +711,32 @@ function ConnectionPanel({
         </div>
       ) : null}
 
-      {preset.installed && preset.enabled === undefined ? (
-        <section className="pt-1">
+      {preset.installed ? (
+        <section className="flex flex-wrap items-center gap-2 pt-1">
+          {serverEnabled ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={onDisable}
+              className="h-9 rounded-full px-3 text-[12.5px] font-semibold"
+            >
+              <PauseCircle className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+              {tx("settings.mcp.disable", "Disable")}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={onEnable}
+              className="h-9 rounded-full px-3 text-[12.5px] font-semibold"
+            >
+              {tx("settings.mcp.enable", "Enable")}
+            </Button>
+          )}
           <Button
             type="button"
             size="sm"

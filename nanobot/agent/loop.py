@@ -412,7 +412,11 @@ class AgentLoop:
             bus=bus,
             subagents=self.subagents,
             parent_registry=self.tools,
-            mcp_servers=lambda: self.tools_config.mcp_servers,
+            mcp_servers=lambda: {
+                name: cfg
+                for name, cfg in self.tools_config.mcp_servers.items()
+                if cfg.enabled
+            },
         )
         self._running = False
         self._runtime_context_providers: list[RuntimeContextProvider] = []
