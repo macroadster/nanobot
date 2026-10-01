@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useThreadVisibility } from "@/hooks/useThreadVisibility";
 
 import { useClient } from "@/providers/ClientProvider";
+import { playVoiceOutput } from "@/lib/voice-output";
 import { hasPendingAgentActivity } from "@/lib/activity-timeline";
 import { ApiError, fetchWebuiThread, fetchWebuiThreadTraceDetail } from "@/lib/api";
 import { fetchLatestWebuiThread } from "@/lib/latest-thread-request";
@@ -48,13 +49,8 @@ type PendingStreamEvent =
 
 function playVoiceReply(media: UIMediaAttachment[] | undefined): void {
   const clip = media?.find((item) => item.kind === "audio" && item.url);
-  if (!clip?.url || typeof Audio === "undefined") return;
-  try {
-    const audio = new Audio(clip.url);
-    void audio.play().catch(() => undefined);
-  } catch {
-    // The player on the message remains usable when autoplay is blocked.
-  }
+  if (!clip?.url) return;
+  playVoiceOutput(clip.url);
 }
 
 const BACKGROUND_STREAM_FLUSH_INTERVAL_MS = 1_000;
