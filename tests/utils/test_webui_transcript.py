@@ -1199,6 +1199,26 @@ def test_backfill_skips_internal_subagent_results(history, tmp_path, monkeypatch
     ]
 
 
+def test_stream_end_projection_includes_voice_audio() -> None:
+    event = transcript_module._client_projection_event(  # pyright: ignore[reportPrivateUsage]
+        {
+            "event": "stream_end",
+            "chat_id": "t-voice",
+            "text": "Hello",
+            "media_urls": [{"url": "/api/media/sig/payload", "name": "reply.mp3"}],
+        },
+        augment_user_media=None,
+        augment_assistant_media=None,
+        augment_assistant_text=None,
+    )
+
+    assert event is not None
+    assert event["text"] == "Hello"
+    assert event["media_urls"] == [
+        {"kind": "audio", "url": "/api/media/sig/payload", "name": "reply.mp3"},
+    ]
+
+
 def test_build_response_schema(history, monkeypatch, tmp_path) -> None:
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
     key = "websocket:t3"

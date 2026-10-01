@@ -823,6 +823,7 @@ export class NanobotClient {
       turnId?: string;
       /** False for side-channel or injected messages that do not own a lifecycle. */
       startsNewRun?: boolean;
+      voiceReply?: boolean;
     },
   ): boolean {
     if (options?.userShell && this.socket?.readyState !== WS_OPEN) return false;
@@ -843,6 +844,7 @@ export class NanobotClient {
       ...(options?.userShell ? { user_shell: true } : {}),
       ...(options?.workspaceScope ? { workspace_scope: options.workspaceScope } : {}),
       ...(options?.turnId ? { turn_id: options.turnId } : {}),
+      ...(options?.voiceReply ? { voice_reply: true as const } : {}),
       webui: true,
     };
     if (!this.frameFitsTransport(frame)) {

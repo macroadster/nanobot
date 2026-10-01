@@ -1006,6 +1006,7 @@ function reduceThreadEvent(
     if (state.suppressUntilTurnEnd) return state;
     const turn = turnFieldsForProjection(state, event, "answer");
     const mergeNext = event.resuming === true && event.merge_next === true;
+    const media = event.media_urls?.map((item) => toMediaAttachment(item));
     const streamKey = answerStreamKey(turn, event.stream_id);
     const wireClosed = streamKey !== undefined && state.closedAnswerStreamIds.has(streamKey);
     if (streamKey && !mergeNext && !wireClosed) {
@@ -1050,18 +1051,20 @@ function reduceThreadEvent(
         ...(event.source ? { source: event.source } : {}),
         ...(event.response_sources !== undefined ? { responseSources: event.response_sources } : {}),
         ...(event.response_input_ids !== undefined ? { responseInputIds: event.response_input_ids } : {}),
+        ...(media?.length ? { media: [...media] } : {}),
         createdAt: projectionCreatedAt(event, options),
       }];
       options.effects?.bodyWrites.add(id);
       targetIndex = state.messages.length - 1;
     } else if (targetIndex !== null && (typeof text === "string" || event.source
-      || event.response_sources !== undefined || event.response_input_ids !== undefined)) {
+      || event.response_sources !== undefined || event.response_input_ids !== undefined || media?.length)) {
       const target = state.messages[targetIndex];
       state.messages = replaceMessageAt(state.messages, targetIndex, {
         ...target,
         ...(typeof text === "string" ? { content: text } : {}),
         ...positionedTurnFields(target, turn, options),
         ...(event.stream_id ? { streamId: event.stream_id } : {}),
+        ...(media?.length ? { media: [...(target.media ?? []), ...media] } : {}),
         ...(event.source ? { source: event.source } : {}),
         ...(event.response_sources !== undefined ? { responseSources: event.response_sources } : {}),
         ...(event.response_input_ids !== undefined ? { responseInputIds: event.response_input_ids } : {}),

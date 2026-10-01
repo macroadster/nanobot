@@ -1269,11 +1269,12 @@ def _enable_mcp_server(
     if preset is None and existing is None:
         raise McpPresetError("unknown MCP server", status=404)
 
+    forcing = _query_has_preset_input(preset, query) or _query_first(query, "use_proxy") is not None
     if (
         existing is not None
         and existing.enabled
         and _credentials_ready(preset, existing)
-        and not _query_has_preset_input(preset, query)
+        and not forcing
     ):
         label = preset.display_name if preset is not None else name
         payload = mcp_presets_payload(
@@ -1287,7 +1288,7 @@ def _enable_mcp_server(
         existing is not None
         and not existing.enabled
         and _credentials_ready(preset, existing)
-        and not _query_has_preset_input(preset, query)
+        and not forcing
     ):
         existing.enabled = True
         config.tools.mcp_servers[name] = existing

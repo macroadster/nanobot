@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 from loguru import logger
 from websockets.asyncio.server import ServerConnection
 
+from nanobot.audio.speech import VOICE_REPLY_META
 from nanobot.bus.events import INBOUND_META_LOCAL_MEDIA, INBOUND_META_USER_SHELL
 from nanobot.channels.websocket.attachment_policy import validate_attachment_batch
 from nanobot.channels.websocket.attachment_store import AttachmentUploadError
@@ -721,6 +722,8 @@ class WebUICommandRouter:
         )
         if restart_control:
             metadata[WEBUI_RESTART_CONTROL_METADATA_KEY] = True
+        if trusted_webui and envelope.get("voice_reply") is True:
+            metadata[VOICE_REPLY_META] = True
         is_user_shell = (
             trusted_webui
             and envelope.get("user_shell") is True

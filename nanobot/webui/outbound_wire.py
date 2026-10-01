@@ -143,6 +143,8 @@ class StreamWirePayload(_ChatWirePayload):
     stream_id: NotRequired[str]
     resuming: NotRequired[bool]
     merge_next: NotRequired[bool]
+    media: NotRequired[list[str]]
+    media_urls: NotRequired[list[dict[str, str]]]
 
 
 class FileEditWirePayload(_ChatWirePayload):

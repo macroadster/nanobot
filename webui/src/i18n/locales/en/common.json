@@ -1018,6 +1018,8 @@
       "transcriptionProviderStatus": "Setup status",
       "transcriptionModel": "Model",
       "transcriptionLanguage": "Language",
+      "speakReplies": "Speak replies",
+      "voiceId": "Grok voice",
       "voiceLimits": "Limits"
     },
     "help": {
@@ -1062,7 +1064,9 @@
       "transcriptionProvider": "Uses credentials saved in Providers.",
       "transcriptionProviderStatus": "API keys are saved in Providers.\n\nAPI keys stay under providers, not in transcription settings.",
       "transcriptionModel": "Use the default, or enter the required model ID.\n\nKeep the default model unless your provider requires a specific model ID.",
-      "transcriptionLanguage": "Language code, such as zh or en.\n\nOptional language code, such as en for English, zh for Chinese, ja for Japanese, or ko for Korean."
+      "transcriptionLanguage": "Language code, such as zh or en.\n\nOptional language code, such as en for English, zh for Chinese, ja for Japanese, or ko for Korean.",
+      "speakReplies": "Discord voice messages and WebUI voice turns are answered aloud with Grok Voice. Text messages stay text.",
+      "voiceId": "Built-in voice id such as eve, ara, rex, sal, or leo. A custom voice id works too."
     },
     "timezone": {
       "select": "Select timezone",
@@ -1899,7 +1903,9 @@
     "voice": {
       "selectProvider": "Select provider",
       "configureProvider": "Configure provider",
-      "languageAuto": "Auto"
+      "languageAuto": "Auto",
+      "grokReady": "Grok ready",
+      "grokMissing": "Grok key needed"
     }
   },
   "chat": {
@@ -2580,6 +2586,7 @@
     "cliRunRunning": "Using",
     "cliRunRan": "Used",
     "cliRunFailed": "Failed",
+    "audioAttachment": "Voice reply",
     "imageAttachment": "Image attachment",
     "videoAttachment": "Video attachment",
     "fileAttachment": "File attachment",

@@ -16,6 +16,7 @@ export interface QueuedPromptContent {
   images?: QueuedPromptImage[];
   quotedContext?: string;
   sessionMentions?: SessionMention[];
+  voiceReply?: boolean;
 }
 
 interface QueuedPrompt extends QueuedPromptContent {
@@ -53,6 +54,7 @@ function mergeQueuedPrompt(first: QueuedPrompt, next: QueuedPrompt): QueuedPromp
     images: prompts.flatMap((prompt) => prompt.images ?? []),
     quotedContext: [...new Set(prompts.map((prompt) => prompt.quotedContext).filter(Boolean))].join("\n\n"),
     sessionMentions: [...mentions.values()],
+    ...(prompts.some((prompt) => prompt.voiceReply) ? { voiceReply: true } : {}),
     autoAfterTurnId: first.autoAfterTurnId,
     autoPaused: prompts.some((prompt) => prompt.autoPaused),
     autoSendPageId: first.autoSendPageId,
@@ -130,6 +132,7 @@ function normalizeQueuedPrompt(item: unknown, index: number): QueuedPrompt | nul
     ...(images.length > 0 ? { images } : {}),
     ...(quotedContext ? { quotedContext } : {}),
     ...(sessionMentions.length > 0 ? { sessionMentions } : {}),
+    ...(record.voiceReply === true ? { voiceReply: true } : {}),
     ...(typeof record.autoAfterTurnId === "string" && record.autoAfterTurnId.trim()
       ? { autoAfterTurnId: record.autoAfterTurnId.trim() }
       : {}),

@@ -25,6 +25,7 @@ import type {
 } from "@/lib/thread-event-projection";
 import { formatQuotedUserMessage } from "@/lib/user-message-quote";
 import { playTurnCompleteSound } from "@/lib/notification-sound";
+import { toMediaAttachment } from "@/lib/media";
 import type {
   InboundEvent,
   OutboundCliAppMention,
@@ -44,6 +45,17 @@ import type {
 type PendingStreamEvent =
   | { kind: "delta"; text: string; turn: UIMessageTurnFields; streamId?: string; source?: UIMessage["source"]; responseSources?: UIMessage["responseSources"]; responseInputIds?: string[] }
   | { kind: "reasoning"; text: string; turn: UIMessageTurnFields; streamId?: string };
+
+function playVoiceReply(media: UIMediaAttachment[] | undefined): void {
+  const clip = media?.find((item) => item.kind === "audio" && item.url);
+  if (!clip?.url || typeof Audio === "undefined") return;
+  try {
+    const audio = new Audio(clip.url);
+    void audio.play().catch(() => undefined);
+  } catch {
+    // The player on the message remains usable when autoplay is blocked.
+  }
+}
 
 const BACKGROUND_STREAM_FLUSH_INTERVAL_MS = 1_000;
 // Markdown and layout work must leave room for input between visible updates.
@@ -74,6 +86,8 @@ export interface SendOptions {
   finalizeActiveTurn?: boolean;
   /** Append guidance to the running turn without detaching its active answer segment. */
   continueActiveTurn?: boolean;
+  /** This send came from microphone transcription and should be spoken back. */
+  voiceReply?: boolean;
 }
 
 export interface SubmittedTurn {
@@ -784,6 +798,10 @@ export function useNanobotStream(
       if (ev.event === "stream_end") {
         if (transcriptRef.current.represented(ev)) return;
         flushPendingStreamEvents(ev);
+        const mergeNext = ev.resuming === true && ev.merge_next === true;
+        if (!mergeNext && ev.media_urls?.length) {
+          playVoiceReply(ev.media_urls.map((item) => toMediaAttachment(item)));
+        }
         if (transcriptRef.current.projection.suppressUntilTurnEnd) return;
         if (ev.resuming) {
           return;
@@ -926,6 +944,10 @@ export function useNanobotStream(
 
       if (ev.event === "message") {
         applyProjectionEvent(ev, { sideChannel: sideChannelEvent });
+        const media = ev.media_urls?.length
+          ? ev.media_urls.map((item) => toMediaAttachment(item))
+          : ev.media?.map((url) => toMediaAttachment({ url }));
+        if (media?.some((item) => item.kind === "audio")) playVoiceReply(media);
         if (sideChannelEvent && typeof ev.turn_id === "string") {
           transcriptRef.current.sideChannelTurnIds.delete(ev.turn_id);
         }

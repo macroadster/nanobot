@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias
 
 from loguru import logger
 
+from nanobot.audio.speech import synthesize_voice_reply
 from nanobot.bus.events import INBOUND_META_USER_SHELL, OUTBOUND_META_AGENT_UI, OutboundMessage
 from nanobot.bus.outbound_events import (
     ContextCompactionEvent,
@@ -76,6 +77,15 @@ class ChatAudience:
 
 WebUIAudience: TypeAlias = ChatAudience | Literal["all_connections", "authenticated_webui"]
 _ACTIVITY_BATCH_BYTES = 128 * 1024
+
+
+async def _voice_reply_path(text: str, metadata: dict[str, Any] | None) -> Path | None:
+    """Synthesize a Grok Voice reply. Failures leave the text reply intact."""
+    try:
+        return await synthesize_voice_reply(text, metadata)
+    except Exception:
+        logger.exception("Grok voice synthesis failed")
+        return None
 
 
 async def _encode_payload(payload: Mapping[str, object]) -> str:
@@ -454,10 +464,15 @@ class WebUIOutboundDelivery:
         turn_id = msg.metadata.get(WEBUI_TURN_METADATA_KEY)
         if isinstance(turn_id, str) and turn_id:
             payload["turn_id"] = turn_id
-        if msg.media:
-            payload["media"] = msg.media
+        media_entries = list(msg.media or [])
+        if progress is None and msg.event is None:
+            audio_path = await _voice_reply_path(text, msg.metadata)
+            if audio_path is not None:
+                media_entries.append(str(audio_path))
+        if media_entries:
+            payload["media"] = media_entries
             urls: list[dict[str, str]] = []
-            for entry in msg.media:
+            for entry in media_entries:
                 signed = self._media.sign_or_stage_media_path(Path(entry))
                 if signed is not None:
                     urls.append(signed)
@@ -549,6 +564,7 @@ class WebUIOutboundDelivery:
         recipients = self._transport.webui_recipients(ChatAudience(chat_id))
         stream_key = (chat_id, str(stream_id or ""))
         completed_text: str | None = None
+        voice_text: str | None = None
         payload: StreamWirePayload
         if stream_end:
             payload = {"event": "stream_end", "chat_id": chat_id}
@@ -561,6 +577,8 @@ class WebUIOutboundDelivery:
             full_text = "".join(buffered.chunks)
             rewritten = self._media.rewrite_local_markdown_images(full_text)
             completed_text = rewritten
+            if not resuming and not merge_next:
+                voice_text = full_text
             if delta or rewritten != full_text:
                 payload["text"] = rewritten
         else:
@@ -573,6 +591,13 @@ class WebUIOutboundDelivery:
             payload["resuming"] = True
         if stream_end and merge_next:
             payload["merge_next"] = True
+        if voice_text is not None:
+            audio_path = await _voice_reply_path(voice_text, metadata)
+            if audio_path is not None:
+                payload["media"] = [str(audio_path)]
+                signed = self._media.sign_or_stage_media_path(Path(audio_path))
+                if signed is not None:
+                    payload["media_urls"] = [signed]
         body: dict[str, Any] = {**payload, **(buffered.snapshot() if stream_end else {})}
         await self._persist_turn_stream_event(
             chat_id, body, completed_text=completed_text, metadata=metadata or {},
