@@ -1955,7 +1955,7 @@ export function ThreadComposer({
   const relaxedHeroInput = isHero && images.length === 0 && !isStreaming;
   const compactIdle = compactWhenIdle && !compactControls && !isHero && !composerFocused
     && value.length === 0 && images.length === 0 && !inlineError
-    && !normalizedQuotedContext && !queuedPrompt
+    && !normalizedQuotedContext && !queuedPrompt && !goalState?.active
     && !isDragging && !sessionDragPreview && !voiceActive && !showProjectPicker;
   useLayoutEffect(() => {
     if (!compactWhenIdle || compactControls) return;
