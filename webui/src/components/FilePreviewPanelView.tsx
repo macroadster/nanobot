@@ -16,9 +16,11 @@ export type FilePreviewPanelState =
   | { status: "error"; message?: string; routeMissing?: boolean }
   | { status: "ready"; payload: FilePreviewPayload };
 
-export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange, onImageError, onOpenFilePreview }: {
+export function FilePreviewPanelView({ path, state, page, imageOpen, onImageOpenChange, onImageError, onOpenFilePreview }: {
   path: string;
   state: FilePreviewPanelState;
+  /** Sandboxed HTML payload for pages the agent writes; present only for webapp pages. */
+  page?: FilePreviewPanelState;
   imageOpen: boolean;
   onImageOpenChange: (open: boolean) => void;
   onImageError: () => void;
@@ -27,6 +29,8 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
   const { t } = useTranslation();
   const actionsHost = useContext(SidebarPanelActionsContext);
   const [mode, setMode] = useState<"preview" | "source">("preview");
+  const [pageView, setPageView] = useState<"page" | "source">("page");
+  const webapp = page !== undefined;
   const previewKind = fileKindForPath(path);
   const markdown = state.status === "ready" && state.payload.kind !== "image"
     && state.payload.language === "markdown";
@@ -46,10 +50,50 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
     className="touch-target inline-flex h-8 items-center justify-center rounded-control px-3 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
     {modeLabel}
   </button>;
+  const pageHtml = page?.status === "ready" && page.payload.kind === "page" ? page.payload.html : null;
+  const pageLoading = page?.status === "loading";
+  const pageError = page?.status === "error"
+    ? page.message ?? t("filePreview.pageFailed", { defaultValue: "Could not preview this page." })
+    : null;
+  const tabButton = (next: "page" | "source", label: string) => (
+    <button
+      key={next}
+      type="button"
+      role="tab"
+      aria-selected={pageView === next}
+      onClick={() => setPageView(next)}
+      className={`h-7 rounded-compact px-2.5 text-[12.5px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+        pageView === next ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+      }`}
+    >
+      {label}
+    </button>
+  );
+  const pageTabs = webapp ? <div role="tablist" aria-label={t("filePreview.view", { defaultValue: "Preview view" })}
+    className="inline-flex items-center gap-0.5 rounded-compact bg-muted/60 p-0.5">
+    {tabButton("page", t("filePreview.page", { defaultValue: "Page" }))}
+    {tabButton("source", t("filePreview.source", { defaultValue: "Source" }))}
+  </div> : null;
+  const appearanceControl = webapp ? pageTabs : markdown ? modeControl : null;
 
   return (
     <section aria-label={t("filePreview.aria")} data-testid="file-preview-panel" className="flex min-h-0 flex-1 flex-col">
-          {markdown && (actionsHost ? createPortal(modeControl, actionsHost) : <div className="flex shrink-0 justify-end px-4 py-2">{modeControl}</div>)}
+          {appearanceControl && (actionsHost ? createPortal(appearanceControl, actionsHost) : <div className="flex shrink-0 justify-end px-4 py-2">{appearanceControl}</div>)}
+          {webapp && pageView === "page" ? (
+            pageHtml ? (
+              <iframe
+                title={t("filePreview.pageFrame", { name: fileName, defaultValue: "Preview of {{name}}" })}
+                sandbox="allow-scripts allow-forms"
+                referrerPolicy="no-referrer"
+                srcDoc={pageHtml}
+                className="min-h-0 w-full flex-1 border-0 bg-white"
+              />
+            ) : (
+              <div role="status" className="flex min-h-0 flex-1 items-center justify-center px-8 text-center text-sm text-muted-foreground">
+                {pageLoading ? t("filePreview.loading", { defaultValue: "Loading preview..." }) : pageError}
+              </div>
+            )
+          ) : (
           <div key={mode} data-file-preview-scroll tabIndex={0}
             {...surfaceFocusProps}
             className="min-h-0 flex-1 overflow-auto outline-none data-[keyboard-focus]:ring-2 data-[keyboard-focus]:ring-inset data-[keyboard-focus]:ring-ring/60">
@@ -131,6 +175,7 @@ export function FilePreviewPanelView({ path, state, imageOpen, onImageOpenChange
               </div>
             )}
           </div>
+          )}
     </section>
   );
 }

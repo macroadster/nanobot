@@ -65,6 +65,7 @@ from nanobot.webui.session_access import (
 from nanobot.webui.session_identity import is_valid_webui_chat_id, webui_session_key
 from nanobot.webui.temporary_chats import TemporaryChatError
 from nanobot.webui.transcription_ws import webui_transcription_event
+from nanobot.webui.webapp_preview import webapp_page_preview_payload
 
 if TYPE_CHECKING:
     from nanobot.webui.outbound_delivery import WebUIOutboundDelivery
@@ -1019,6 +1020,8 @@ class WebUICommandRouter:
                     result = file_reference_payload(path, scope=policy.workspace_scope)
                 elif probe:
                     result = file_preview_availability_payload(path, scope=policy.workspace_scope)
+                elif preview_payload.get("view") == "page":
+                    result = webapp_page_preview_payload(path, scope=policy.workspace_scope)
                 else:
                     result = file_preview_payload(path, scope=policy.workspace_scope)
             except TemporaryChatError as exc:
