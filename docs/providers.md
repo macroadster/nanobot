@@ -544,7 +544,7 @@ Prepare Ollama using the [local model recipe](./provider-cookbook.md#recipe-olla
 
 </details>
 
-Most Ollama setups do not require an API key.
+Most Ollama setups do not require an API key. If Ollama runs on another computer that sleeps when idle, set `wakeOnLan` on this provider. See [Wake-on-LAN](./configuration.md#wake-on-lan).
 
 Ollama renders the OpenAI-compatible messages and tools through each model's chat template. If ordinary model responses are fast but tool-using turns show low prompt cache reuse, diagnose the rendered template before changing nanobot's context or memory settings. The [Ollama prompt-cache guide](./guides/configure-ollama-prompt-cache.md) explains the log pattern and a tested `llama3.1:8b` workaround.
 

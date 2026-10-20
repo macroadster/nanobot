@@ -162,6 +162,10 @@ def _make_provider_core(
             provider_name=provider_name,
         )
 
+    if p is not None and p.wake_on_lan is not None:
+        provider.wake_on_lan = p.wake_on_lan
+        provider.wake_api_base = provider.api_base or config.get_api_base(model, preset=preset)
+
     provider.generation = preset.to_generation_settings()
     provider.supports_images = preset.supports_images
     return provider
@@ -249,6 +253,13 @@ def build_unconfigured_provider_snapshot(config: Config, setup_error: str) -> Pr
     )
 
 
+def _wake_on_lan_signature(provider: ProviderConfig | None) -> tuple[object, ...] | None:
+    wake = provider.wake_on_lan if provider is not None else None
+    if wake is None:
+        return None
+    return (wake.mac, wake.broadcast, wake.port, wake.timeout_s, wake.network_delay_s)
+
+
 def _preset_provider_signature(
     config: Config, preset: ModelPresetConfig,
 ) -> tuple[object, ...]:
@@ -276,6 +287,7 @@ def _preset_provider_signature(
         preset.api.model_dump_json() if preset.api is not None else None,
         config.network.resolve_proxy(provider_config.use_proxy) if provider_config else None,
         provider_config.thinking_style if provider_config else None,
+        _wake_on_lan_signature(provider_config),
     )
 
 
