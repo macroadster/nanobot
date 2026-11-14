@@ -955,7 +955,7 @@ class AgentRunner:
         generation = spec.runtime.generation
         return messages, {
             "messages": messages,
-            "tools": tools,
+            "tools": request_state.tool_definitions,
             "model": spec.runtime.model,
             "retry_mode": spec.provider_retry_mode,
             "temperature": generation.temperature,
