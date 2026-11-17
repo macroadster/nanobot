@@ -1597,6 +1597,10 @@ class LLMProvider(ABC):
         should_retry_guard: Callable[[], bool] | None = None,
         on_stream_recover: Callable[[], Awaitable[None]] | None = None,
     ) -> LLMResponse:
+        if self.wake_on_lan is not None:
+            wake_error = await self._wake_model_host(on_retry_wait)
+            if wake_error is not None:
+                return wake_error
         response = await call(**kw)
         if response.finish_reason != "error":
             return response
@@ -1607,9 +1611,6 @@ class LLMProvider(ABC):
         max_attempts = None if persistent else len(delays) + 1
         last_error_key: str | None = None
         identical_error_count = 0
-        wake_error = await self._wake_model_host(on_retry_wait)
-        if wake_error is not None:
-            return wake_error
 
         async def _finish_retry_status(
             state: Literal["recovered", "cleared", "exhausted"],

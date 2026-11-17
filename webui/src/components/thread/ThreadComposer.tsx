@@ -56,9 +56,12 @@ import {
 import { INLINE_REFERENCE_HIGHLIGHT_COLOR, INLINE_TOKEN_HIGHLIGHT_COLOR, InlineTokenHighlight } from "@/components/InlineTokenHighlight";
 import { SlashCommandText } from "@/components/SlashCommandText";
 import {
+  ArrowUp,
   CornerDownRight,
   Loader2,
+  Mic,
   Quote,
+  Square,
   Trash2,
   X,
   type LucideIcon,
@@ -67,7 +70,6 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { AttachmentCard, AttachmentTypeFace, attachmentCardActionClassName } from "@/components/AttachmentCard";
-import { ComposerActionIcon, type ComposerActionState } from "@/components/thread/ComposerActionIcon";
 import {
   floatingItemClassName,
   floatingItemFocusClassName,
@@ -1933,10 +1935,7 @@ export function ThreadComposer({
   );
 
   const attachButtonDisabled = interactionDisabled || full;
-  const showVoiceButton = Boolean(onTranscribeAudio) && (
-    voice.phase !== "idle"
-    || (!hasComposerContent && images.length === 0 && !isStreaming && !modelNeedsSetup)
-  );
+  const showVoiceButton = Boolean(onTranscribeAudio);
   const voiceActive = voice.phase !== "idle";
   const voiceStatusLabel = voiceStatusText(voice.phase, voice.elapsedLabel, t);
   const voiceButtonLabel = voice.phase === "idle"
@@ -1949,9 +1948,6 @@ export function ThreadComposer({
     : voiceButtonLabel;
   // Touch users need an explicit send action; keep Stop while sending is unavailable.
   const showStopButton = isStreaming && !!onStop && !canSend;
-  const actionState: ComposerActionState = showVoiceButton
-    ? voice.phase === "arming" || voice.phase === "transcribing" || voice.phase === "sending" ? "busy" : voiceActive ? "recording" : "voice"
-    : showStopButton ? "stop" : requiresModelSetup ? "setup" : canSend || !isStreaming ? "send" : "busy";
   const relaxedHeroInput = isHero && images.length === 0 && !isStreaming;
   const compactIdle = compactWhenIdle && !compactControls && !isHero && !composerFocused
     && value.length === 0 && images.length === 0 && !inlineError
@@ -2292,7 +2288,6 @@ export function ThreadComposer({
             >
               <AttachIcon className="h-3.5 w-3.5" />
             </Button>
-            {!mobileWorkspaceControls ? accessControl : null}
             {voiceActive ? (
               <VoiceConversationMeter
                 ariaLabel={voiceStatusLabel}
@@ -2302,7 +2297,7 @@ export function ThreadComposer({
                   ? voice.elapsedLabel
                   : voiceStatusLabel}
               />
-            ) : null}
+            ) : (!mobileWorkspaceControls ? accessControl : null)}
           </div>
           <div
             className={cn(
@@ -2312,46 +2307,38 @@ export function ThreadComposer({
           >
             {modelControl}
             {!usageInMeta ? usageControl : null}
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type={showVoiceButton || showStopButton || requiresModelSetup ? "button" : "submit"}
-                    size="icon"
-                    disabled={showVoiceButton
-                      ? (voice.phase === "idle" && interactionDisabled) || voice.phase === "arming"
-                      : showStopButton
-                        ? interactionDisabled
-                        : !canSend && !canOpenModelSettings}
-                    aria-label={
-                      showVoiceButton
-                        ? voiceButtonLabel
-                        : showStopButton
-                          ? t("thread.composer.stop")
-                          : requiresModelSetup
-                            ? t("thread.composer.configureModel", { defaultValue: "Configure model" })
-                            : isUserShell ? t("thread.composer.shell.run") : t("thread.composer.send")
-                    }
-                    aria-keyshortcuts={showVoiceButton ? VOICE_SHORTCUT_ARIA : undefined}
-                    aria-pressed={showVoiceButton ? voiceActive : undefined}
-                    onClick={showVoiceButton ? voice.toggle : showStopButton ? handleStop : requiresModelSetup ? onModelBadgeClick : undefined}
-                    className={cn(
-                      "composer-primary-action thread-composer-action thread-composer-round-action touch-target rounded-full bg-clip-padding",
-                      actionState === "stop"
-                        ? "border border-transparent bg-foreground/[0.045] text-foreground/85 hover:bg-foreground/[0.08] hover:text-foreground disabled:text-muted-foreground/50"
-                        : actionState === "voice"
-                          ? "border border-transparent bg-foreground/75 text-background hover:bg-foreground/[0.85] hover:text-background disabled:bg-foreground/[0.12] disabled:text-muted-foreground"
-                          : "border border-transparent bg-foreground text-background hover:bg-foreground/90 hover:text-background disabled:border-foreground disabled:bg-foreground disabled:text-background",
-                      actionState === "send" && "disabled:border-transparent disabled:bg-foreground/[0.12] disabled:text-muted-foreground",
-                      showVoiceButton && voice.phase === "capturing" && "border-transparent bg-red-500 text-white hover:bg-red-500 hover:text-white",
-                      isHero ? "h-8 w-8" : "h-9 w-9",
-                    )}
-                  >
-                    {isUserShell && actionState === "send"
-                      ? <ToolRunIcon className="h-4 w-4" />
-                      : <ComposerActionIcon state={actionState} />}
-                  </Button>
-                </TooltipTrigger>
+            {showVoiceButton ? (
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      disabled={(voice.phase === "idle" && interactionDisabled) || voice.phase === "arming"}
+                      aria-label={voiceButtonLabel}
+                      aria-pressed={voiceActive}
+                      aria-keyshortcuts={VOICE_SHORTCUT_ARIA}
+                      title={voiceButtonTooltip}
+                      onClick={voice.toggle}
+                      className={cn(
+                        "thread-composer-action touch-target rounded-full border border-transparent text-muted-foreground hover:bg-muted/65 hover:text-foreground",
+                        isHero ? "h-8 w-8" : "h-9 w-9",
+                        voice.phase === "capturing" &&
+                          "bg-red-500 text-white shadow-[0_8px_20px_rgba(239,68,68,0.22)] hover:bg-red-500 hover:text-white",
+                        voiceActive && voice.phase !== "capturing" &&
+                          "bg-foreground text-background hover:bg-foreground hover:text-background",
+                      )}
+                    >
+                      {voice.phase === "arming" || voice.phase === "transcribing" || voice.phase === "sending" ? (
+                        <Loader2 className={cn(isHero ? "h-4 w-4" : "h-4 w-4", "animate-spin")} />
+                      ) : voiceActive ? (
+                        <Square className={cn(isHero ? "h-3.5 w-3.5" : "h-3.5 w-3.5")} fill="currentColor" />
+                      ) : (
+                        <Mic className={cn(isHero ? "h-4 w-4" : "h-4 w-4")} />
+                      )}
+                    </Button>
+                  </TooltipTrigger>
                   <TooltipContent
                     side="top"
                     align="center"
@@ -2359,16 +2346,49 @@ export function ThreadComposer({
                   >
                     <span>{voiceButtonTooltip}</span>
                     {voice.phase === "idle" ? (
-                      <kbd className="rounded-full bg-muted px-2 py-0.5 font-sans text-[12px] font-semibold leading-none text-muted-foreground dark:bg-white/10">
+                      <kbd className="rounded-full bg-muted px-2 py-0.5 font-sans text-[12px] font-semibold leading-none text-muted-foreground dark:bg-white/10 dark:text-white/80">
                         {voiceShortcutLabel}
                       </kbd>
                     ) : null}
                   </TooltipContent>
-                ) : isUserShell ? (
-                  <TooltipContent>{t("thread.composer.shell.run")}</TooltipContent>
-                ) : null}
-              </Tooltip>
-            </TooltipProvider>
+                </Tooltip>
+              </TooltipProvider>
+            ) : null}
+            <Button
+              type={showStopButton || requiresModelSetup ? "button" : "submit"}
+              size="icon"
+              disabled={showStopButton ? interactionDisabled : !canSend && !canOpenModelSettings}
+              aria-label={
+                showStopButton
+                  ? t("thread.composer.stop")
+                  : requiresModelSetup
+                    ? t("thread.composer.configureModel", { defaultValue: "Configure model" })
+                    : isUserShell
+                      ? t("thread.composer.shell.run")
+                      : t("thread.composer.send")
+              }
+              onClick={showStopButton ? handleStop : requiresModelSetup ? onModelBadgeClick : undefined}
+              className={cn(
+                "thread-composer-action thread-composer-round-action touch-target rounded-full transition-transform",
+                showStopButton
+                  ? "border border-border/70 bg-card text-foreground/85 shadow-[0_3px_10px_rgba(15,23,42,0.08)] hover:bg-muted/65 hover:text-foreground disabled:text-muted-foreground/50"
+                  : isHero
+                    ? "border border-foreground bg-foreground text-background shadow-[0_4px_12px_rgba(15,23,42,0.20)] hover:bg-foreground/90 disabled:border-foreground disabled:bg-foreground disabled:text-background"
+                    : "border border-foreground bg-foreground text-background shadow-[0_3px_10px_rgba(15,23,42,0.18)] hover:bg-foreground/90 disabled:border-foreground disabled:bg-foreground disabled:text-background",
+                isHero ? "h-8 w-8" : "h-9 w-9",
+                (canSend || canOpenModelSettings || showStopButton) && "hover:scale-[1.03] active:scale-95",
+              )}
+            >
+              {showStopButton ? (
+                <Square className={cn("fill-current stroke-current", isHero ? "h-3 w-3" : "h-3.5 w-3.5")} />
+              ) : isUserShell ? (
+                <ToolRunIcon className="h-4 w-4" />
+              ) : isStreaming ? (
+                <Loader2 className={cn(isHero ? "h-4 w-4" : "h-4 w-4", "animate-spin")} />
+              ) : (
+                <ArrowUp className={cn(isHero ? "h-4 w-4" : "h-4 w-4")} />
+              )}
+            </Button>
           </div>
         </div>
       </div>

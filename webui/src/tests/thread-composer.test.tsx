@@ -321,7 +321,7 @@ function mockConversationAudio(
     numberOfChannels: 1,
     sampleRate: 16_000,
     getChannelData: () => new Float32Array([0, 0.5, -0.5]),
-  }) as AudioBuffer);
+  }) as unknown as AudioBuffer);
 
   class FakeAudioContext {
     state = state;
@@ -943,34 +943,6 @@ describe("ThreadComposer", () => {
     expect(onPresetChange).toHaveBeenCalledWith("dflash");
   });
 
-  it("switches the same primary button between voice and send as the draft changes", () => {
-    const onSend = vi.fn();
-    render(<ThreadComposer onSend={onSend} onTranscribeAudio={vi.fn(async () => "voice")} />);
-    const input = screen.getByRole("textbox");
-    const action = screen.getByRole("button", { name: "Voice conversation" });
-    expect(screen.queryByRole("button", { name: "Send message" })).not.toBeInTheDocument();
-    fireEvent.change(input, { target: { value: "   " } });
-    expect(screen.getByRole("button", { name: "Voice conversation" })).toBe(action);
-    fireEvent.change(input, { target: { value: "send this" } });
-    expect(screen.getByRole("button", { name: "Send message" })).toBe(action);
-    expect(screen.queryByRole("button", { name: "Voice conversation" })).not.toBeInTheDocument();
-    fireEvent.click(action);
-    expect(onSend).toHaveBeenCalledWith("send this", undefined, undefined);
-    expect(screen.getByRole("button", { name: "Voice conversation" })).toBe(action);
-  });
-
-  it("uses send for an attachment-only draft and restores voice after removal", async () => {
-    mockBlobUrls();
-    const { container } = render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "voice")} />);
-    fireEvent.change(container.querySelector('input[type="file"]')!, {
-      target: { files: [new File(["image"], "photo.png", { type: "image/png" })] },
-    });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
-    expect(screen.queryByRole("button", { name: "Voice conversation" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Remove attachment" }));
-    expect(screen.getByRole("button", { name: "Voice conversation" })).toBeInTheDocument();
-  });
-
   it("sends a hands-free utterance when speech pauses and leaves the draft alone", async () => {
     const { getUserMedia } = mockVoiceRecorder();
     const { level } = mockConversationAudio();
@@ -1122,7 +1094,7 @@ describe("ThreadComposer", () => {
     const { contexts, level } = mockConversationAudio("suspended", { resumeState: "running" });
     let resolveStream: ((stream: MediaStream) => void) | undefined;
     getUserMedia.mockImplementation(() => new Promise((resolve) => {
-      resolveStream = resolve as (stream: MediaStream) => void;
+      resolveStream = resolve as unknown as (stream: MediaStream) => void;
     }));
     const onSend = vi.fn();
     render(
@@ -1260,7 +1232,7 @@ describe("ThreadComposer", () => {
     mockVoiceRecorder(new Blob([new Uint8Array([1, 2, 3, 4])], { type: "audio/webm" }));
     const { level, decodeAudioData } = mockConversationAudio();
     const onSend = vi.fn();
-    const onTranscribeAudio = vi.fn(async () => "mimo voice");
+    const onTranscribeAudio = vi.fn(async (_dataUrl: string, _options?: { durationMs?: number }) => "mimo voice");
     render(
       <ThreadComposer
         onSend={onSend}
@@ -1300,7 +1272,7 @@ describe("ThreadComposer", () => {
   it("keeps the onset Grok heard before speech was accepted", async () => {
     mockVoiceRecorder(new Blob(["late"], { type: "audio/webm" }));
     const { level, processors, decodeAudioData } = mockConversationAudio();
-    const onTranscribeAudio = vi.fn(async () => "hello there");
+    const onTranscribeAudio = vi.fn(async (_dataUrl: string, _options?: { durationMs?: number }) => "hello there");
     render(
       <ThreadComposer
         onSend={vi.fn()}
@@ -1357,7 +1329,7 @@ describe("ThreadComposer", () => {
     mockConversationAudio();
     let resolveStream: ((stream: MediaStream) => void) | undefined;
     getUserMedia.mockImplementation(() => new Promise((resolve) => {
-      resolveStream = resolve;
+      resolveStream = resolve as unknown as (stream: MediaStream) => void;
     }));
     const onTranscribeAudio = vi.fn(async () => "one recording");
     render(
@@ -1375,7 +1347,7 @@ describe("ThreadComposer", () => {
     expect(getUserMedia).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      resolveStream?.({ getTracks: () => [{ stop: stopTrack }] });
+      resolveStream?.({ getTracks: () => [{ stop: stopTrack }] } as unknown as MediaStream);
     });
     expect(await screen.findByLabelText("Listening")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "End conversation" }));

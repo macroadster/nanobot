@@ -1769,6 +1769,7 @@ def login_oauth_provider(
     *,
     oauth_flows: WebUIOAuthFlowRegistry,
     config_path: Path | None,
+    settings_payload: SettingsPayloadBuilder,
 ) -> dict[str, Any]:
     provider_name = (query_first(query, "provider") or "").strip()
     if not provider_name:

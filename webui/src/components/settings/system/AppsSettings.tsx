@@ -27,6 +27,7 @@ import {
   PlayCircle,
   Plus,
   Search,
+  SlidersHorizontal,
   TriangleAlert,
   Trash2,
 } from "lucide-react";

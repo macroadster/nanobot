@@ -19,6 +19,7 @@ interface SystemSettingsEffectsOptions {
 }
 
 const MCP_RUNTIME_STATUS_REFRESH_MS = 1_000;
+const MCP_HEALTH_REFRESH_MS = 5_000;
 export function useSystemSettingsEffects({
   state,
   activeSection,
@@ -159,9 +160,15 @@ export function useSystemSettingsEffects({
     setMcpPresetsLoading(!cached);
     if (!toolsCatalog.mcpFresh()) loadMcpPresets(!cached);
     else if (mcpConnecting) retry = window.setTimeout(() => loadMcpPresets(false), MCP_RUNTIME_STATUS_REFRESH_MS);
+    // Keep runtime health fresh while the catalog page is open (a server that
+    // stops answering must surface as failed).
+    const healthInterval = window.setInterval(() => {
+      void toolsCatalog.loadMcpPresets().catch(() => {});
+    }, MCP_HEALTH_REFRESH_MS);
     return () => {
       cancelled = true;
       if (retry !== null) window.clearTimeout(retry);
+      window.clearInterval(healthInterval);
     };
   }, [activeSection, toolsCatalog, toolsCatalogInvalidation, pageVisible, mcpConnecting]);
 

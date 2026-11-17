@@ -32,7 +32,7 @@ export function FilePreviewPanelView({ path, state, page, imageOpen, onImageOpen
   const [pageView, setPageView] = useState<"page" | "source">("page");
   const webapp = page !== undefined;
   const previewKind = fileKindForPath(path);
-  const markdown = state.status === "ready" && state.payload.kind !== "image"
+  const markdown = state.status === "ready" && state.payload.kind !== "image" && state.payload.kind !== "page"
     && state.payload.language === "markdown";
   const displayPath = state.status === "ready" ? state.payload.display_path : path;
   const { name } = splitFilePath(displayPath);
@@ -79,7 +79,7 @@ export function FilePreviewPanelView({ path, state, page, imageOpen, onImageOpen
   return (
     <section aria-label={t("filePreview.aria")} data-testid="file-preview-panel" className="flex min-h-0 flex-1 flex-col">
           {appearanceControl && (actionsHost ? createPortal(appearanceControl, actionsHost) : <div className="flex shrink-0 justify-end px-4 py-2">{appearanceControl}</div>)}
-          {webapp && pageView === "page" ? (
+          {webapp && pageView === "page" && (
             pageHtml ? (
               <iframe
                 title={t("filePreview.pageFrame", { name: fileName, defaultValue: "Preview of {{name}}" })}
@@ -93,8 +93,9 @@ export function FilePreviewPanelView({ path, state, page, imageOpen, onImageOpen
                 {pageLoading ? t("filePreview.loading", { defaultValue: "Loading preview..." }) : pageError}
               </div>
             )
-          ) : (
+          )}
           <div key={mode} data-file-preview-scroll tabIndex={0}
+            hidden={webapp && pageView === "page"}
             {...surfaceFocusProps}
             className="min-h-0 flex-1 overflow-auto outline-none data-[keyboard-focus]:ring-2 data-[keyboard-focus]:ring-inset data-[keyboard-focus]:ring-ring/60">
             {state.status === "loading" ? (
@@ -134,7 +135,8 @@ export function FilePreviewPanelView({ path, state, page, imageOpen, onImageOpen
                   <p>{errorMessage}</p>
                 </div>
               </div>
-            ) : state.payload.kind === "image" ? (
+            ) : state.payload.kind === "page" ? null
+            : state.payload.kind === "image" ? (
               <div className="flex min-h-full items-center justify-center p-4">
                 <button type="button" aria-label={`${t("lightbox.open")}: ${fileName}`} onClick={() => onImageOpenChange(true)}
                   className="flex max-h-full max-w-full cursor-zoom-in items-center justify-center rounded-compact focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -175,7 +177,6 @@ export function FilePreviewPanelView({ path, state, page, imageOpen, onImageOpen
               </div>
             )}
           </div>
-          )}
     </section>
   );
 }

@@ -1457,7 +1457,7 @@ describe("MessageBubble", () => {
     expect(container.querySelector("audio")).not.toBeInTheDocument();
     const toolbar = container.querySelector("[data-message-block-toolbar]")!;
     const copy = screen.getByRole("button", { name: "Copy" });
-    const fork = screen.getByRole("button", { name: "Fork" });
+    const fork = screen.getByRole("button", { name: "New chat from here" });
     const speaker = screen.getByRole("button", { name: "Play voice reply" });
     expect(toolbar).toContainElement(speaker);
     expect(copy.compareDocumentPosition(fork) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -1486,7 +1486,7 @@ describe("MessageBubble", () => {
     fireEvent.click(screen.getByRole("button", { name: "Message actions" }));
     const menu = document.querySelector<HTMLElement>("[data-message-block-menu]")!;
     expect(within(menu).getByRole("button", { name: "Copy" })).toBeInTheDocument();
-    expect(within(menu).getByRole("button", { name: "Fork" })).toBeInTheDocument();
+    expect(within(menu).getByRole("button", { name: "New chat from here" })).toBeInTheDocument();
     expect(within(menu).getByRole("button", { name: "Play voice reply" })).toBeInTheDocument();
     desktop.unmount();
 
