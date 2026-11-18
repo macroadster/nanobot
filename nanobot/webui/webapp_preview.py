@@ -20,7 +20,7 @@ from nanobot.security.workspace_policy import (
     is_path_within,
     resolve_allowed_path,
 )
-from nanobot.webui.file_preview import WebUIFilePreviewError, _display_path, _resolve_preview_path
+from nanobot.webui.file_preview import WebUIFilePreviewError, _display_path, resolve_file_path
 
 MAX_WEBAPP_ASSET_BYTES = 512 * 1024
 MAX_WEBAPP_TOTAL_BYTES = 2 * 1024 * 1024
@@ -91,7 +91,7 @@ def webapp_page_preview_payload(
 ) -> dict[str, str | int]:
     """Return one self-contained HTML document for a workspace page."""
 
-    resolved = _resolve_preview_path(raw_path, scope=scope)
+    resolved = resolve_file_path(raw_path, scope=scope)
     if resolved.suffix.lower() not in _PAGE_SUFFIXES:
         raise WebUIFilePreviewError(415, "only html pages can be previewed")
     try:

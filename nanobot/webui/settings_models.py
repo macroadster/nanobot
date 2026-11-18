@@ -1769,7 +1769,7 @@ def login_oauth_provider(
     *,
     oauth_flows: WebUIOAuthFlowRegistry,
     config_path: Path | None,
-    settings_payload: SettingsPayloadBuilder,
+    settings_payload: SettingsPayloadBuilder | None = None,
 ) -> dict[str, Any]:
     provider_name = (query_first(query, "provider") or "").strip()
     if not provider_name:
@@ -1892,6 +1892,8 @@ def login_oauth_provider(
                 "(or set XAI_API_KEY), then mount ~/.grok into the container.",
                 status=401,
             )
+        if settings_payload is None:
+            raise WebUISettingsError("Grok provider is unavailable", status=500) from None
         return settings_payload(config_path=config_path)
 
     raise WebUISettingsError("OAuth login is not supported for this provider")

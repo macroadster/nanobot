@@ -1002,6 +1002,7 @@ def test_agent_loop_shutdown_closes_exec_sessions(tmp_path):
         loop._exec_session_manager = manager
         loop.runtime_resolver = SimpleNamespace(aclose=AsyncMock())
         loop.subagents = SimpleNamespace(close=AsyncMock())
+        loop.stream_monitors = SimpleNamespace(close=AsyncMock())
 
         await loop.aclose()
         await loop.aclose()
@@ -1022,6 +1023,7 @@ def test_agent_loop_shutdown_attempts_all_cleanup_after_errors():
         loop.subagents = SimpleNamespace(
             close=AsyncMock(side_effect=RuntimeError("subagent cleanup failed")),
         )
+        loop.stream_monitors = SimpleNamespace(close=AsyncMock())
         loop._exec_session_manager = SimpleNamespace(
             close_all=AsyncMock(side_effect=OSError("exec cleanup failed")),
         )
@@ -1194,6 +1196,7 @@ def test_agent_loop_shutdown_preserves_single_cleanup_error():
         loop.subagents = SimpleNamespace(
             close=AsyncMock(side_effect=RuntimeError("subagent cleanup failed")),
         )
+        loop.stream_monitors = SimpleNamespace(close=AsyncMock())
         loop._exec_session_manager = SimpleNamespace(close_all=AsyncMock())
         with pytest.raises(RuntimeError, match="subagent cleanup failed"):
             await loop.aclose()
