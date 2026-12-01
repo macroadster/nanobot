@@ -222,7 +222,7 @@ export function stopVoiceConversation(): void {
   stream?.getTracks().forEach((track) => track.stop());
   stream = null;
   outputPlaying = false;
-  disarmVoiceOutput();
+  stopVoiceOutput();
   resetDetectors();
   elapsedLabel = "";
   levels = VOICE_WAVEFORM_IDLE_LEVELS;

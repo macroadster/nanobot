@@ -79,13 +79,12 @@ export function playVoiceOutput(url: string): void {
 
 export function enqueueVoiceOutput(url: string): void {
   if (!armed || !url) return;
-  if (!queueActive && !currentUrl) {
+  if (!currentUrl) {
     queueActive = true;
     queueGeneration = playGeneration;
     playNow(url);
     return;
   }
-  // If something else started playing outside the queue, reset queue state.
   if (!queueActive) {
     queueActive = true;
     queueGeneration = playGeneration;
