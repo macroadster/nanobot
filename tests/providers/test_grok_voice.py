@@ -12,6 +12,7 @@ from nanobot.audio.speech import (
     VOICE_REPLY_META,
     prepare_speech_text,
     resolve_voice_config,
+    split_speech_text,
     synthesize_voice_reply,
 )
 from nanobot.audio.transcription import transcription_provider_api_key
@@ -46,6 +47,11 @@ def test_prepare_speech_text_skips_code_and_truncates() -> None:
     assert spoken.startswith("Hello.")
     assert "docs" in spoken
     assert prepare_speech_text("abcdefghij. klmnopqrstuvwxyz", 12) == "abcdefghij."
+
+
+def test_split_speech_text_chunks_on_sentence_boundaries() -> None:
+    text = "One sentence. Two sentence. Three sentence."
+    assert split_speech_text(text, chunk_chars=30) == ["One sentence. Two sentence.", "Three sentence."]
 
 
 def test_grok_transcription_key_prefers_config_then_oidc(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -251,3 +257,33 @@ async def test_synthesize_voice_reply_uses_kokoro_when_configured(
     path = await synthesize_voice_reply("Hello", {VOICE_REPLY_META: True})
     assert path is not None
     assert path.read_bytes() == b"kokoro-audio"
+
+
+@pytest.mark.asyncio
+async def test_synthesize_voice_reply_chunks_long_text(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = Config()
+    config.voice.provider = "kokoro"
+    config.providers.kokoro.api_base = "http://nanobot-audio:8000/v1"
+    config.voice.max_chars = 2000
+    monkeypatch.setattr("nanobot.config.loader.load_config", lambda: config)
+    monkeypatch.setattr("nanobot.audio.speech.get_media_dir", lambda _name: tmp_path)
+    monkeypatch.setattr("nanobot.audio.speech._TTS_CHUNK_CHARS", 20)
+
+    seen: list[str] = []
+
+    async def fake_synthesize(self, text: str) -> tuple[bytes, str]:  # noqa: ARG001
+        seen.append(text)
+        return f"<{len(seen)}>".encode(), ".mp3"
+
+    monkeypatch.setattr(KokoroTextToSpeech, "synthesize", fake_synthesize)
+
+    path = await synthesize_voice_reply(
+        "First sentence here. Second sentence here. Third sentence here.",
+        {VOICE_REPLY_META: True},
+    )
+    assert path is not None
+    assert len(seen) > 1
+    assert path.read_bytes() == b"".join(f"<{i}>".encode() for i in range(1, len(seen) + 1))

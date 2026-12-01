@@ -201,6 +201,7 @@ function runObservation(event: InboundEvent): RunObservation | null {
     case "reasoning_delta":
       return { ...base, kind: event.text ? "activity" : "progress" };
     case "stream_end":
+    case "voice_chunk":
       return { ...base, kind: "activity" };
     case "retry_status":
       return { ...base, lifecycleSignal: true, kind: event.state === "recovered" || event.state === "cleared" ? "progress" : "activity" };

@@ -3,6 +3,10 @@
  * Calling `audio.play()` later is not a user gesture, so browsers reject it.
  * The click resumes an AudioContext and starts a silent clip; later replies
  * reuse that element and fall back to the context when element playback is blocked.
+ *
+ * Supports chunked playback: `enqueueVoiceOutput` queues URLs to play
+ * sequentially, so the first TTS chunk can start while later chunks are still
+ * being synthesized.
  */
 
 const SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
@@ -24,6 +28,9 @@ let currentUrl: string | null = null;
 let playbackKind: PlaybackKind | null = null;
 let playGeneration = 0;
 let fallbackGeneration = -1;
+let queue: string[] = [];
+let queueActive = false;
+let queueGeneration = 0;
 
 export function onVoiceOutput(
   listener: (event: VoiceOutputEvent) => void,
@@ -65,29 +72,29 @@ export function armVoiceOutput(): void {
 }
 
 export function playVoiceOutput(url: string): void {
-  if (!armed || !url || (currentUrl === url && playbackKind)) return;
-  const audio = ensureElement();
-  if (!audio) return;
-  const generation = playGeneration + 1;
-  playGeneration = generation;
-  stopSource();
-  currentUrl = url;
-  playbackKind = "element";
-  emit({ type: "start", url });
-  try {
-    audio.pause();
-    audio.src = url;
-    audio.currentTime = 0;
-    const pending = audio.play();
-    void Promise.resolve(pending).catch(() => {
-      void fallbackToContext(url, generation);
-    });
-  } catch {
-    void fallbackToContext(url, generation);
+  if (!armed || !url) return;
+  clearQueue();
+  playNow(url);
+}
+
+export function enqueueVoiceOutput(url: string): void {
+  if (!armed || !url) return;
+  if (!queueActive && !currentUrl) {
+    queueActive = true;
+    queueGeneration = playGeneration;
+    playNow(url);
+    return;
   }
+  // If something else started playing outside the queue, reset queue state.
+  if (!queueActive) {
+    queueActive = true;
+    queueGeneration = playGeneration;
+  }
+  queue.push(url);
 }
 
 export function stopVoiceOutput(): void {
+  clearQueue();
   const url = currentUrl;
   playGeneration += 1;
   currentUrl = null;
@@ -109,6 +116,38 @@ export function resetVoiceOutputForTests(): void {
   outputContext = null;
   playGeneration = 0;
   fallbackGeneration = -1;
+  queue = [];
+  queueActive = false;
+  queueGeneration = 0;
+}
+
+function clearQueue(): void {
+  queue = [];
+  queueActive = false;
+}
+
+function playNow(url: string): void {
+  if (currentUrl === url && playbackKind) return;
+  const audio = ensureElement();
+  if (!audio) return;
+  const generation = playGeneration + 1;
+  playGeneration = generation;
+  if (queueActive) queueGeneration = generation;
+  stopSource();
+  currentUrl = url;
+  playbackKind = "element";
+  emit({ type: "start", url });
+  try {
+    audio.pause();
+    audio.src = url;
+    audio.currentTime = 0;
+    const pending = audio.play();
+    void Promise.resolve(pending).catch(() => {
+      void fallbackToContext(url, generation);
+    });
+  } catch {
+    void fallbackToContext(url, generation);
+  }
 }
 
 function ensureElement(): HTMLAudioElement | null {
@@ -166,9 +205,20 @@ async function playThroughContext(url: string, generation: number): Promise<bool
 
 function finish(url: string): void {
   if (currentUrl !== url) return;
+  const generation = playGeneration;
   currentUrl = null;
   playbackKind = null;
   activeSource = null;
+  if (queueActive && generation === queueGeneration && queue.length > 0) {
+    const next = queue.shift();
+    if (next) {
+      playNow(next);
+      return;
+    }
+  }
+  if (queueActive && generation === queueGeneration) {
+    queueActive = false;
+  }
   emit({ type: "end", url });
 }
 

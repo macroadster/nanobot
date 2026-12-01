@@ -56,4 +56,4 @@ elif [ "$NANOBOT_DOCKER_BOOTSTRAP" = "1" ] && [ "$1" = "gateway" ]; then
     fi
 fi
 
-exec nanobot "$@"
+exec "${VIRTUAL_ENV:-/app/.venv}/bin/nanobot" "$@"

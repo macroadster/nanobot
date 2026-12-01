@@ -1630,6 +1630,13 @@ export type InboundEvent =
       resuming?: boolean;
       /** The next answer segment continues this same assistant message. */
       merge_next?: boolean;
+      media?: string[];
+      media_urls?: Array<{ url: string; name?: string; kind?: UIMediaKind }>;
+    } & InboundTurnMetadata)
+  | ({
+      event: "voice_chunk";
+      chat_id: string;
+      media?: string[];
       media_urls?: Array<{ url: string; name?: string; kind?: UIMediaKind }>;
     } & InboundTurnMetadata)
   | ({

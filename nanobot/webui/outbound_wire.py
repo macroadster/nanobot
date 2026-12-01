@@ -138,7 +138,7 @@ class MessageWirePayload(_ChatWirePayload):
 
 
 class StreamWirePayload(_ChatWirePayload):
-    event: Literal["delta", "stream_end", "reasoning_delta", "reasoning_end"]
+    event: Literal["delta", "stream_end", "reasoning_delta", "reasoning_end", "voice_chunk"]
     text: NotRequired[str]
     stream_id: NotRequired[str]
     resuming: NotRequired[bool]

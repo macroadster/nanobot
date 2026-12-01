@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useThreadVisibility } from "@/hooks/useThreadVisibility";
 
 import { useClient } from "@/providers/ClientProvider";
-import { playVoiceOutput } from "@/lib/voice-output";
+import { enqueueVoiceOutput, playVoiceOutput } from "@/lib/voice-output";
 import { hasPendingAgentActivity } from "@/lib/activity-timeline";
 import { ApiError, fetchWebuiThread, fetchWebuiThreadTraceDetail } from "@/lib/api";
 import { fetchLatestWebuiThread } from "@/lib/latest-thread-request";
@@ -791,13 +791,18 @@ export function useNanobotStream(
         return;
       }
 
+      if (ev.event === "voice_chunk") {
+        const clip = ev.media_urls?.find((item) => item.kind === "audio" && item.url)
+          ?? ev.media?.map((url) => toMediaAttachment({ url })).find((item) => item.kind === "audio" && item.url);
+        if (clip?.url) enqueueVoiceOutput(clip.url);
+        return;
+      }
+
       if (ev.event === "stream_end") {
         if (transcriptRef.current.represented(ev)) return;
         flushPendingStreamEvents(ev);
-        const mergeNext = ev.resuming === true && ev.merge_next === true;
-        if (!mergeNext && ev.media_urls?.length) {
-          playVoiceReply(ev.media_urls.map((item) => toMediaAttachment(item)));
-        }
+        // Voice chunks are played as they arrive; the final stream_end may still
+        // include the full audio for replay/persistence, but do not replay it.
         if (transcriptRef.current.projection.suppressUntilTurnEnd) return;
         if (ev.resuming) {
           return;

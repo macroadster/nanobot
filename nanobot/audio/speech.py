@@ -10,8 +10,10 @@ such as a local speaches server, configured under ``providers.kokoro``).
 
 from __future__ import annotations
 
+import io
 import re
 import uuid
+import wave
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,9 +33,11 @@ VOICE_REPLY_META = "grok_voice_reply"
 _KOKORO_DEFAULT_API_BASE = "http://localhost:8000/v1"
 _KOKORO_DEFAULT_MODEL = "speaches-ai/Kokoro-82M-v1.0-ONNX"
 _KOKORO_DEFAULT_VOICE = "af_heart"
+_TTS_CHUNK_CHARS = 500
 _CODE_FENCE = re.compile(r"```.*?```", re.DOTALL)
 _MARKDOWN_LINK = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 _LANGUAGE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z]{2})?$|^auto$")
+_SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+")
 
 
 @dataclass(frozen=True)
@@ -74,6 +78,73 @@ def prepare_speech_text(text: str, max_chars: int) -> str:
             clipped = clipped[: pivot + 1]
         cleaned = clipped.strip()
     return cleaned
+
+
+def split_speech_text(text: str, chunk_chars: int = _TTS_CHUNK_CHARS) -> list[str]:
+    """Split prepared speech text into sentence-friendly chunks for TTS."""
+    normalized = re.sub(r"\s+", " ", (text or "")).strip()
+    if not normalized:
+        return []
+    if len(normalized) <= chunk_chars:
+        return [normalized]
+
+    chunks: list[str] = []
+    current = ""
+    for part in _SENTENCE_BOUNDARY.split(normalized):
+        sentence = part.strip()
+        if not sentence:
+            continue
+        if len(sentence) > chunk_chars:
+            if current:
+                chunks.append(current)
+                current = ""
+            for start in range(0, len(sentence), chunk_chars):
+                piece = sentence[start:start + chunk_chars].strip()
+                if piece:
+                    chunks.append(piece)
+            continue
+        candidate = f"{current} {sentence}".strip() if current else sentence
+        if len(candidate) <= chunk_chars:
+            current = candidate
+            continue
+        if current:
+            chunks.append(current)
+        current = sentence
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _combine_audio_parts(parts: list[bytes], suffix: str) -> bytes:
+    """Combine chunked TTS audio into one playable file."""
+    if not parts:
+        return b""
+    if len(parts) == 1:
+        return parts[0]
+    if suffix.lower() == ".wav" and all(part.startswith(b"RIFF") for part in parts):
+        try:
+            return _concat_wav(parts)
+        except Exception:
+            logger.warning("WAV chunk merge failed; falling back to byte concatenation")
+    # MP3/OGG frames are generally stream-concatenable; this avoids extra deps.
+    return b"".join(parts)
+
+
+def _concat_wav(parts: list[bytes]) -> bytes:
+    with wave.open(io.BytesIO(parts[0]), "rb") as first:
+        params = first.getparams()
+        frames = [first.readframes(first.getnframes())]
+        for part in parts[1:]:
+            with wave.open(io.BytesIO(part), "rb") as chunk:
+                if chunk.getparams() != params:
+                    raise ValueError("WAV chunk parameters do not match")
+                frames.append(chunk.readframes(chunk.getnframes()))
+    out = io.BytesIO()
+    with wave.open(out, "wb") as merged:
+        merged.setparams(params)
+        for frame in frames:
+            merged.writeframes(frame)
+    return out.getvalue()
 
 
 def _tts_language(voice_language: str | None, transcription_language: str | None) -> str:
@@ -126,8 +197,14 @@ def resolve_voice_config(config: Config) -> EffectiveVoiceConfig:
 async def synthesize_voice_reply(
     text: str,
     metadata: Mapping[str, Any] | None,
+    *,
+    on_chunk: Any = None,
 ) -> Path | None:
-    """Write a spoken reply, or return None when this turn should stay text."""
+    """Write a spoken reply, or return None when this turn should stay text.
+
+    When ``on_chunk`` is provided, it is awaited with each synthesized chunk path
+    as soon as that chunk is ready, allowing callers to stream playback.
+    """
     if not voice_reply_requested(metadata):
         return None
     try:
@@ -142,22 +219,53 @@ async def synthesize_voice_reply(
     spoken = prepare_speech_text(text, resolved.max_chars)
     if not spoken:
         return None
+    chunks = split_speech_text(spoken)
+    if not chunks:
+        return None
     if resolved.provider == "kokoro":
-        audio, suffix = await KokoroTextToSpeech(
+        synth = KokoroTextToSpeech(
             api_key=resolved.api_key or None,
             api_base=resolved.api_base or None,
             model=resolved.model,
             voice_id=resolved.voice_id,
-        ).synthesize(spoken)
+        )
     else:
-        audio, suffix = await GrokTextToSpeech(
+        synth = GrokTextToSpeech(
             api_key=resolved.api_key,
             api_base=resolved.api_base or None,
             voice_id=resolved.voice_id,
             language=resolved.language,
-        ).synthesize(spoken)
-    if not audio:
-        return None
+        )
+
+    audio_parts: list[bytes] = []
+    suffix = ".mp3"
+    for idx, chunk in enumerate(chunks):
+        audio, chunk_suffix = await synth.synthesize(chunk)
+        if not audio:
+            logger.warning(
+                "{} voice synthesis returned no audio for chunk {}/{}",
+                resolved.provider,
+                idx + 1,
+                len(chunks),
+            )
+            return None
+        if idx == 0:
+            suffix = chunk_suffix or ".mp3"
+        audio_parts.append(audio)
+        if on_chunk is not None:
+            chunk_path = get_media_dir("voice") / f"voice-{uuid.uuid4().hex}.chunk{idx}{suffix}"
+            try:
+                chunk_path.write_bytes(audio)
+            except OSError:
+                logger.exception("Failed to store {} voice chunk {}", resolved.provider, idx + 1)
+                return None
+            try:
+                await on_chunk(chunk_path)
+            except Exception:
+                logger.exception("Voice chunk callback failed for chunk {}", idx + 1)
+                return None
+
+    audio = _combine_audio_parts(audio_parts, suffix)
     path = get_media_dir("voice") / f"voice-{uuid.uuid4().hex}{suffix}"
     try:
         path.write_bytes(audio)
@@ -165,9 +273,10 @@ async def synthesize_voice_reply(
         logger.exception("Failed to store {} voice reply", resolved.provider)
         return None
     logger.info(
-        "Synthesized {} voice reply ({} bytes, voice={})",
+        "Synthesized {} voice reply ({} bytes, voice={}, chunks={})",
         resolved.provider,
         len(audio),
         resolved.voice_id,
+        len(chunks),
     )
     return path

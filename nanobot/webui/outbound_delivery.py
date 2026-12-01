@@ -79,10 +79,15 @@ WebUIAudience: TypeAlias = ChatAudience | Literal["all_connections", "authentica
 _ACTIVITY_BATCH_BYTES = 128 * 1024
 
 
-async def _voice_reply_path(text: str, metadata: dict[str, Any] | None) -> Path | None:
+async def _voice_reply_path(
+    text: str,
+    metadata: dict[str, Any] | None,
+    *,
+    on_chunk: Any = None,
+) -> Path | None:
     """Synthesize a Grok Voice reply. Failures leave the text reply intact."""
     try:
-        return await synthesize_voice_reply(text, metadata)
+        return await synthesize_voice_reply(text, metadata, on_chunk=on_chunk)
     except Exception:
         logger.exception("Grok voice synthesis failed")
         return None
@@ -592,7 +597,18 @@ class WebUIOutboundDelivery:
         if stream_end and merge_next:
             payload["merge_next"] = True
         if voice_text is not None:
-            audio_path = await _voice_reply_path(voice_text, metadata)
+            async def _on_voice_chunk(chunk_path: Path) -> None:
+                signed = self._media.sign_or_stage_media_path(chunk_path)
+                chunk_payload: dict[str, Any] = {
+                    "event": "voice_chunk",
+                    "chat_id": chat_id,
+                    "media": [str(chunk_path)],
+                }
+                if signed is not None:
+                    chunk_payload["media_urls"] = [signed]
+                await self._fanout(recipients, chunk_payload, label=" voice_chunk ")
+
+            audio_path = await _voice_reply_path(voice_text, metadata, on_chunk=_on_voice_chunk)
             if audio_path is not None:
                 payload["media"] = [str(audio_path)]
                 signed = self._media.sign_or_stage_media_path(Path(audio_path))

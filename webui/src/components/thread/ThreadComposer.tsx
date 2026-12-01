@@ -2369,7 +2369,7 @@ export function ThreadComposer({
                       className={cn(
                         "thread-composer-action touch-target rounded-full border border-transparent text-muted-foreground hover:bg-muted/65 hover:text-foreground",
                         isHero ? "h-8 w-8" : "h-9 w-9",
-                        speakerOn && "bg-foreground text-background hover:bg-foreground hover:text-background",
+                        speakerOn && "bg-foreground !text-background hover:bg-foreground hover:!text-background [&[aria-pressed=true]]:!text-background after:!hidden",
                       )}
                     >
                       {speakerOn ? (
@@ -2407,9 +2407,9 @@ export function ThreadComposer({
                         "thread-composer-action touch-target rounded-full border border-transparent text-muted-foreground hover:bg-muted/65 hover:text-foreground",
                         isHero ? "h-8 w-8" : "h-9 w-9",
                         voice.phase === "capturing" &&
-                          "bg-red-500 text-white shadow-[0_8px_20px_rgba(239,68,68,0.22)] hover:bg-red-500 hover:text-white",
+                          "bg-red-500 !text-white shadow-[0_8px_20px_rgba(239,68,68,0.22)] hover:bg-red-500 hover:!text-white [&[aria-pressed=true]]:!text-white after:!hidden",
                         voiceActive && voice.phase !== "capturing" &&
-                          "bg-foreground text-background hover:bg-foreground hover:text-background",
+                          "bg-foreground !text-background hover:bg-foreground hover:!text-background [&[aria-pressed=true]]:!text-background after:!hidden",
                       )}
                     >
                       {voice.phase === "arming" || voice.phase === "transcribing" || voice.phase === "sending" ? (
