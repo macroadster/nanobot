@@ -10,7 +10,7 @@ import {
   resetVoiceConversationForTests,
   setVoiceConversationTimingsForTests,
 } from "@/hooks/useVoiceConversation";
-import { playVoiceOutput, resetVoiceOutputForTests } from "@/lib/voice-output";
+import { isVoiceOutputArmed, playVoiceOutput, resetVoiceOutputForTests } from "@/lib/voice-output";
 import { SESSION_DRAG_TYPE } from "@/lib/session-drag";
 import type { ChatSummary, CliAppInfo, McpPresetInfo, SlashCommand, WorkspaceScopePayload } from "@/lib/types";
 
@@ -4598,6 +4598,7 @@ describe("ThreadComposer", () => {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       });
       expect(onSend).toHaveBeenCalledWith("typed while off", undefined, undefined);
+      expect(isVoiceOutputArmed()).toBe(false);
     });
 
     it("speaks typed messages aloud once the speaker is toggled on", async () => {
@@ -4613,6 +4614,7 @@ describe("ThreadComposer", () => {
       const speaker = screen.getByRole("button", { name: "Speak replies aloud" });
       fireEvent.click(speaker);
       expect(speaker).toHaveAttribute("aria-pressed", "true");
+      expect(isVoiceOutputArmed()).toBe(true);
       expect(window.localStorage.getItem("nanobot.webui.speakerReplies")).toBe("true");
       fireEvent.change(input, { target: { value: "typed while on" } });
       fireEvent.click(screen.getByRole("button", { name: "Send message" }));
@@ -4637,6 +4639,27 @@ describe("ThreadComposer", () => {
       fireEvent.click(speaker);
       expect(speaker).toHaveAttribute("aria-pressed", "false");
       expect(window.localStorage.getItem("nanobot.webui.speakerReplies")).toBe("false");
+    });
+
+    it("arms playback when sending with a restored speaker", async () => {
+      window.localStorage.setItem("nanobot.webui.speakerReplies", "true");
+      const onSend = vi.fn();
+      render(
+        <ThreadComposer
+          onSend={onSend}
+          voiceOutputAvailable
+          placeholder="Type your message..."
+        />,
+      );
+      const input = screen.getByLabelText("Message input");
+      expect(isVoiceOutputArmed()).toBe(false);
+      fireEvent.change(input, { target: { value: "restored speaker" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+      await act(async () => {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      });
+      expect(onSend).toHaveBeenCalledWith("restored speaker", undefined, { voiceReply: true });
+      expect(isVoiceOutputArmed()).toBe(true);
     });
   });
 });

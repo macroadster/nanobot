@@ -116,6 +116,7 @@ import {
   type VoiceConversationPhase,
 } from "@/hooks/useVoiceConversation";
 import type { VoiceConversationErrorKey } from "@/lib/voice-audio";
+import { armVoiceOutput } from "@/lib/voice-output";
 import type {
   CliAppInfo,
   ChatSummary,
@@ -1451,12 +1452,13 @@ export function ThreadComposer({
     voiceTranscriptsRef.current.some((snippet) => snippet.length > 0 && text.includes(snippet))
   ), []);
   const toggleSpeaker = useCallback(() => {
-    setSpeakerOn((on) => {
-      const next = !on;
-      storeSpeakerReplies(next);
-      return next;
-    });
-  }, []);
+    const next = !speakerOn;
+    // Browsers only unlock audio from a user gesture. Arm playback here so the
+    // async spoken reply that follows a typed send is allowed to play.
+    if (next) armVoiceOutput();
+    storeSpeakerReplies(next);
+    setSpeakerOn(next);
+  }, [speakerOn]);
   const wantsVoiceReply = useCallback(
     (text: string) => speakerOn || textHasVoiceTranscript(text),
     [speakerOn, textHasVoiceTranscript],
@@ -1661,6 +1663,7 @@ export function ThreadComposer({
   const queueGuidancePrompt = useCallback(() => {
     if (!canQueueGuidance) return;
     const voiceReply = wantsVoiceReply(value);
+    if (voiceReply) armVoiceOutput();
     if (!enqueueQueuedPrompt(collectGuidancePrompt())) return;
     if (voiceReply) voiceTranscriptsRef.current = [];
     clear();
@@ -1708,6 +1711,9 @@ export function ThreadComposer({
     const trimmed = value.trim();
     const content = trimmed;
     const voiceReply = wantsVoiceReply(content);
+    // The reply is synthesized after this turn, so unlock playback while the
+    // send itself is still a user gesture (also covers a restored toggle).
+    if (voiceReply && !isUserShell) armVoiceOutput();
     if (utf8Bytes(formatQuotedUserMessage(content, normalizedQuotedContext)) > maxTextBytes) {
       setInlineError(textTooLargeMessage());
       return;
