@@ -792,7 +792,7 @@ export function useNanobotStream(
       }
 
       if (ev.event === "voice_chunk") {
-        const clip = ev.media_urls?.find((item) => item.kind === "audio" && item.url)
+        const clip = ev.media_urls?.map((item) => toMediaAttachment(item)).find((item) => item.kind === "audio" && item.url)
           ?? ev.media?.map((url) => toMediaAttachment({ url })).find((item) => item.kind === "audio" && item.url);
         if (clip?.url) enqueueVoiceOutput(clip.url);
         return;

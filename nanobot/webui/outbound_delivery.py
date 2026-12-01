@@ -605,6 +605,7 @@ class WebUIOutboundDelivery:
                     "media": [str(chunk_path)],
                 }
                 if signed is not None:
+                    signed["kind"] = "audio"
                     chunk_payload["media_urls"] = [signed]
                 await self._fanout(recipients, chunk_payload, label=" voice_chunk ")
 
