@@ -2035,6 +2035,11 @@
         "thinking": "Pensando",
         "speaking": "Hablando"
       },
+      "speaker": {
+        "aria": "Responder en voz alta",
+        "on": "Las respuestas habladas están activadas. Desactívalas para mantenerlas en texto.",
+        "off": "Responde en voz alta, incluso cuando escribes."
+      },
       "voiceErrors": {
         "insecureContext": "Por seguridad, Chrome y otros navegadores bloquean el acceso al micrófono en páginas HTTP remotas. Abre esta WebUI mediante HTTPS para usar la entrada de voz.",
         "unsupported": "Este navegador no admite entrada de voz.",

@@ -2223,6 +2223,11 @@
         "thinking": "Thinking",
         "speaking": "Speaking"
       },
+      "speaker": {
+        "aria": "Speak replies aloud",
+        "on": "Spoken replies are on. Turn off to keep replies as text.",
+        "off": "Speak replies aloud, even when you type."
+      },
       "voiceErrors": {
         "insecureContext": "Chrome and other browsers block microphone access on remote HTTP pages for security. Open this WebUI over HTTPS to use voice input.",
         "unsupported": "Voice input is not supported in this browser.",

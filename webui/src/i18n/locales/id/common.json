@@ -2035,6 +2035,11 @@
         "thinking": "Sedang berpikir",
         "speaking": "Sedang berbicara"
       },
+      "speaker": {
+        "aria": "Jawab dengan suara",
+        "on": "Jawaban suara aktif. Matikan untuk tetap dalam teks.",
+        "off": "Jawab dengan suara, bahkan saat kamu mengetik."
+      },
       "voiceErrors": {
         "insecureContext": "Demi keamanan, Chrome dan browser lain memblokir akses mikrofon pada halaman HTTP jarak jauh. Buka WebUI ini melalui HTTPS untuk menggunakan input suara.",
         "unsupported": "Input suara tidak didukung di browser ini.",

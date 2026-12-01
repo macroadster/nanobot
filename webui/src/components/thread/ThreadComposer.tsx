@@ -63,6 +63,8 @@ import {
   Quote,
   Square,
   Trash2,
+  Volume1,
+  Volume2,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -297,6 +299,8 @@ interface ThreadComposerProps {
   draftStore?: ComposerDraftStore;
   persistDraft?: boolean;
   transcriptionProvider?: string | null;
+  /** True when the gateway can synthesize spoken replies (voice output is configured). */
+  voiceOutputAvailable?: boolean;
   ingressLimits?: WebUIIngressLimits | null;
   quotedContext?: string | null;
   focusRequest?: number;
@@ -338,6 +342,7 @@ const SLASH_PALETTE_MIN_HEIGHT_PX = 144;
 const SLASH_PALETTE_CHROME_PX = 12;
 const SLASH_RECENTS_STORAGE_KEY = "nanobot.webui.slashCommandRecents";
 const SLASH_RECENTS_LIMIT = 5;
+const SPEAKER_REPLIES_STORAGE_KEY = "nanobot.webui.speakerReplies";
 const SESSION_MENTIONS_LIMIT = 8;
 
 function VoiceConversationMeter({
@@ -496,6 +501,24 @@ function storeSlashRecents(commands: string[]): void {
   }
 }
 
+function readSpeakerReplies(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(SPEAKER_REPLIES_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function storeSpeakerReplies(on: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SPEAKER_REPLIES_STORAGE_KEY, on ? "true" : "false");
+  } catch {
+    // localStorage may be unavailable in private contexts; the toggle still applies for this session.
+  }
+}
+
 function queuedPromptLabel(prompt: QueuedPromptContent): string {
   const text = prompt.text.trim();
   if (text) return text;
@@ -625,6 +648,7 @@ export function ThreadComposer({
   draftStore,
   persistDraft = false,
   transcriptionProvider = null,
+  voiceOutputAvailable = false,
   ingressLimits = null,
   quotedContext = null,
   focusRequest = 0,
@@ -744,6 +768,7 @@ export function ThreadComposer({
   const [selectedCliAppIndex, setSelectedCliAppIndex] = useState(0);
   const [cursorPosition, setCursorPosition] = useState(0);
   const [recentSlashCommands, setRecentSlashCommands] = useState<string[]>(() => readSlashRecents());
+  const [speakerOn, setSpeakerOn] = useState(() => readSpeakerReplies());
   const hasTouchPrimaryPointer = useMediaQuery("(hover: none) and (pointer: coarse)");
   // Coarser than hasTouchPrimaryPointer on purpose: tablets with a physical
   // keyboard still get the newline-on-Enter behavior.
@@ -1425,6 +1450,17 @@ export function ThreadComposer({
   const textHasVoiceTranscript = useCallback((text: string) => (
     voiceTranscriptsRef.current.some((snippet) => snippet.length > 0 && text.includes(snippet))
   ), []);
+  const toggleSpeaker = useCallback(() => {
+    setSpeakerOn((on) => {
+      const next = !on;
+      storeSpeakerReplies(next);
+      return next;
+    });
+  }, []);
+  const wantsVoiceReply = useCallback(
+    (text: string) => speakerOn || textHasVoiceTranscript(text),
+    [speakerOn, textHasVoiceTranscript],
+  );
 
   const clearVoiceErrorTimers = useCallback(() => {
     if (voiceErrorFadeTimerRef.current !== null) clearTimeout(voiceErrorFadeTimerRef.current);
@@ -1619,18 +1655,18 @@ export function ThreadComposer({
     images: readyImagesToQueuedImages(readyImages),
     ...(normalizedQuotedContext ? { quotedContext: normalizedQuotedContext } : {}),
     sessionMentions: activeSessionMentions,
-    ...(textHasVoiceTranscript(value) ? { voiceReply: true } : {}),
-  }), [activeSessionMentions, collectQueuedPrompt, normalizedQuotedContext, readyImages, textHasVoiceTranscript, value]);
+    ...(wantsVoiceReply(value) ? { voiceReply: true } : {}),
+  }), [activeSessionMentions, collectQueuedPrompt, normalizedQuotedContext, readyImages, wantsVoiceReply, value]);
 
   const queueGuidancePrompt = useCallback(() => {
     if (!canQueueGuidance) return;
-    const voiceReply = textHasVoiceTranscript(value);
+    const voiceReply = wantsVoiceReply(value);
     if (!enqueueQueuedPrompt(collectGuidancePrompt())) return;
     if (voiceReply) voiceTranscriptsRef.current = [];
     clear();
     clearComposerText();
     onQuotedContextChange?.(null);
-  }, [canQueueGuidance, clear, clearComposerText, collectGuidancePrompt, onQuotedContextChange, enqueueQueuedPrompt, textHasVoiceTranscript, value]);
+  }, [canQueueGuidance, clear, clearComposerText, collectGuidancePrompt, onQuotedContextChange, enqueueQueuedPrompt, wantsVoiceReply, value]);
 
   const removeQueuedPrompt = useCallback(() => {
     clearQueuedPrompt();
@@ -1671,7 +1707,7 @@ export function ThreadComposer({
     }
     const trimmed = value.trim();
     const content = trimmed;
-    const voiceReply = textHasVoiceTranscript(content);
+    const voiceReply = wantsVoiceReply(content);
     if (utf8Bytes(formatQuotedUserMessage(content, normalizedQuotedContext)) > maxTextBytes) {
       setInlineError(textTooLargeMessage());
       return;
@@ -1804,7 +1840,7 @@ export function ThreadComposer({
     readyImages,
     slashCommands,
     t,
-    textHasVoiceTranscript,
+    wantsVoiceReply,
     textTooLargeMessage,
     value,
   ]);
@@ -1936,6 +1972,10 @@ export function ThreadComposer({
 
   const attachButtonDisabled = interactionDisabled || full;
   const showVoiceButton = Boolean(onTranscribeAudio);
+  const showSpeakerButton = Boolean(voiceOutputAvailable);
+  const speakerTooltip = speakerOn
+    ? t("thread.composer.speaker.on")
+    : t("thread.composer.speaker.off");
   const voiceActive = voice.phase !== "idle";
   const voiceStatusLabel = voiceStatusText(voice.phase, voice.elapsedLabel, t);
   const voiceButtonLabel = voice.phase === "idle"
@@ -2307,6 +2347,42 @@ export function ThreadComposer({
           >
             {modelControl}
             {!usageInMeta ? usageControl : null}
+            {showSpeakerButton ? (
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      disabled={interactionDisabled}
+                      aria-label={t("thread.composer.speaker.aria")}
+                      aria-pressed={speakerOn}
+                      title={speakerTooltip}
+                      onClick={toggleSpeaker}
+                      className={cn(
+                        "thread-composer-action touch-target rounded-full border border-transparent text-muted-foreground hover:bg-muted/65 hover:text-foreground",
+                        isHero ? "h-8 w-8" : "h-9 w-9",
+                        speakerOn && "bg-foreground text-background hover:bg-foreground hover:text-background",
+                      )}
+                    >
+                      {speakerOn ? (
+                        <Volume2 className="h-4 w-4" />
+                      ) : (
+                        <Volume1 className="h-4 w-4" />
+                      )}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="top"
+                    align="center"
+                    className="flex items-center gap-2 rounded-full border border-border/70 bg-popover px-3 py-1.5 text-[13px] font-medium text-popover-foreground shadow-[0_8px_24px_rgba(15,23,42,0.13)] dark:border-white/10"
+                  >
+                    <span>{speakerTooltip}</span>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            ) : null}
             {showVoiceButton ? (
               <TooltipProvider>
                 <Tooltip>

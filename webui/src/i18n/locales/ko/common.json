@@ -2035,6 +2035,11 @@
         "thinking": "생각 중",
         "speaking": "말하는 중"
       },
+      "speaker": {
+        "aria": "답변을 음성으로 읽기",
+        "on": "음성 답변이 켜져 있습니다. 텍스트로 유지하려면 끄세요.",
+        "off": "타이핑해도 답변을 음성으로 읽어 줍니다."
+      },
       "voiceErrors": {
         "insecureContext": "보안을 위해 Chrome 및 기타 브라우저는 원격 HTTP 페이지의 마이크 접근을 차단합니다. 음성 입력을 사용하려면 HTTPS로 이 WebUI를 여세요.",
         "unsupported": "이 브라우저는 음성 입력을 지원하지 않습니다.",

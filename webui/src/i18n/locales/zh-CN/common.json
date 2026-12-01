@@ -2217,6 +2217,11 @@
         "thinking": "正在想",
         "speaking": "正在说"
       },
+      "speaker": {
+        "aria": "以语音回复",
+        "on": "语音回复已开启。关闭即可保持文字回复。",
+        "off": "即使输入文字，也以语音回复。"
+      },
       "voiceErrors": {
         "insecureContext": "出于安全考虑，Chrome 等浏览器会阻止远程 HTTP 页面访问麦克风。请通过 HTTPS 打开此 WebUI 以使用语音输入。",
         "unsupported": "当前浏览器不支持语音输入。",

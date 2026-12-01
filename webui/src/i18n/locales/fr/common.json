@@ -2035,6 +2035,11 @@
         "thinking": "Réflexion",
         "speaking": "Lecture"
       },
+      "speaker": {
+        "aria": "Répondre à voix haute",
+        "on": "Les réponses vocales sont activées. Désactivez-les pour les garder en texte.",
+        "off": "Répond à voix haute, même quand vous tapez."
+      },
       "voiceErrors": {
         "insecureContext": "Pour des raisons de sécurité, Chrome et d’autres navigateurs bloquent l’accès au microphone sur les pages HTTP distantes. Ouvrez cette WebUI en HTTPS pour utiliser la saisie vocale.",
         "unsupported": "La saisie vocale n'est pas prise en charge par ce navigateur.",

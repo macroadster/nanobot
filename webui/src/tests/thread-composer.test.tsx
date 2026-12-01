@@ -4568,6 +4568,77 @@ describe("ThreadComposer", () => {
     expect(setItem).not.toHaveBeenCalled();
   });
 
+  describe("speaker toggle", () => {
+    it("hides the speaker button when voice output is unavailable", () => {
+      const onSend = vi.fn();
+      render(
+        <ThreadComposer
+          onSend={onSend}
+          placeholder="Type your message..."
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "Speak replies aloud" })).not.toBeInTheDocument();
+    });
+
+    it("starts off by default and keeps typed messages as text", async () => {
+      const onSend = vi.fn();
+      render(
+        <ThreadComposer
+          onSend={onSend}
+          voiceOutputAvailable
+          placeholder="Type your message..."
+        />,
+      );
+      const input = screen.getByLabelText("Message input");
+      const speaker = screen.getByRole("button", { name: "Speak replies aloud" });
+      expect(speaker).toHaveAttribute("aria-pressed", "false");
+      fireEvent.change(input, { target: { value: "typed while off" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+      await act(async () => {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      });
+      expect(onSend).toHaveBeenCalledWith("typed while off", undefined, undefined);
+    });
+
+    it("speaks typed messages aloud once the speaker is toggled on", async () => {
+      const onSend = vi.fn();
+      render(
+        <ThreadComposer
+          onSend={onSend}
+          voiceOutputAvailable
+          placeholder="Type your message..."
+        />,
+      );
+      const input = screen.getByLabelText("Message input");
+      const speaker = screen.getByRole("button", { name: "Speak replies aloud" });
+      fireEvent.click(speaker);
+      expect(speaker).toHaveAttribute("aria-pressed", "true");
+      expect(window.localStorage.getItem("nanobot.webui.speakerReplies")).toBe("true");
+      fireEvent.change(input, { target: { value: "typed while on" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+      await act(async () => {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      });
+      expect(onSend).toHaveBeenCalledWith("typed while on", undefined, { voiceReply: true });
+    });
+
+    it("restores the speaker state from storage and persists toggling off", () => {
+      window.localStorage.setItem("nanobot.webui.speakerReplies", "true");
+      const onSend = vi.fn();
+      render(
+        <ThreadComposer
+          onSend={onSend}
+          voiceOutputAvailable
+          placeholder="Type your message..."
+        />,
+      );
+      const speaker = screen.getByRole("button", { name: "Speak replies aloud" });
+      expect(speaker).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(speaker);
+      expect(speaker).toHaveAttribute("aria-pressed", "false");
+      expect(window.localStorage.getItem("nanobot.webui.speakerReplies")).toBe("false");
+    });
+  });
 });
 
 

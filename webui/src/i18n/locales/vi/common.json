@@ -2035,6 +2035,11 @@
         "thinking": "Đang suy nghĩ",
         "speaking": "Đang nói"
       },
+      "speaker": {
+        "aria": "Trả lời bằng giọng nói",
+        "on": "Trả lời bằng giọng đã bật. Tắt để giữ dạng văn bản.",
+        "off": "Trả lời bằng giọng, ngay cả khi bạn gõ chữ."
+      },
       "voiceErrors": {
         "insecureContext": "Vì lý do bảo mật, Chrome và các trình duyệt khác chặn quyền truy cập micrô trên các trang HTTP từ xa. Mở WebUI này qua HTTPS để dùng tính năng nhập bằng giọng nói.",
         "unsupported": "Trình duyệt này không hỗ trợ nhập bằng giọng nói.",

@@ -2035,6 +2035,11 @@
         "thinking": "正在想",
         "speaking": "正在說"
       },
+      "speaker": {
+        "aria": "以聲音回覆",
+        "on": "語音回覆已開啟。關閉即可保持文字回覆。",
+        "off": "即使輸入文字，也以聲音回覆。"
+      },
       "voiceErrors": {
         "insecureContext": "基於安全考量，Chrome 等瀏覽器會阻止遠端 HTTP 頁面存取麥克風。請透過 HTTPS 開啟此 WebUI 以使用語音輸入。",
         "unsupported": "目前瀏覽器不支援語音輸入。",

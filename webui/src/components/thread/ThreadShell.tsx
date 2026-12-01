@@ -1408,6 +1408,7 @@ export function ThreadShell({
           onWorkspaceScopeChange={onWorkspaceScopeChange}
           pendingQueueKey={temporary ? null : chatId}
           transcriptionProvider={settingsSnapshot?.transcription?.provider}
+          voiceOutputAvailable={Boolean(settingsSnapshot?.transcription?.speak_replies && settingsSnapshot?.transcription?.voice_configured)}
           ingressLimits={ingressLimits}
           quotedContext={quotedContext}
           focusRequest={composerFocusSignal}
@@ -1460,6 +1461,7 @@ export function ThreadShell({
           workspaceError={workspaceError}
           onWorkspaceScopeChange={onWorkspaceScopeChange}
           transcriptionProvider={settingsSnapshot?.transcription?.provider}
+          voiceOutputAvailable={Boolean(settingsSnapshot?.transcription?.speak_replies && settingsSnapshot?.transcription?.voice_configured)}
           ingressLimits={ingressLimits}
           quotedContext={quotedContext}
           onQuotedContextChange={setQuotedContext}
