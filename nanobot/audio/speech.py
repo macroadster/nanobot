@@ -33,11 +33,19 @@ VOICE_REPLY_META = "grok_voice_reply"
 _KOKORO_DEFAULT_API_BASE = "http://localhost:8000/v1"
 _KOKORO_DEFAULT_MODEL = "speaches-ai/Kokoro-82M-v1.0-ONNX"
 _KOKORO_DEFAULT_VOICE = "af_heart"
-_TTS_CHUNK_CHARS = 500
+# Kokoro (kokoro_onnx) truncates a request at MAX_PHONEME_LENGTH=510 phonemes
+# and then dies on an off-by-one (voice[len(tokens)] with len(tokens)==510).
+# Measured ~1.1-1.5 phonemes/char, so ~250 chars stays safely under the ceiling
+# instead of the old 500, which overflowed on dense text and went out silent.
+_TTS_CHUNK_CHARS = 250
 _CODE_FENCE = re.compile(r"```.*?```", re.DOTALL)
 _MARKDOWN_LINK = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 _LANGUAGE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z]{2})?$|^auto$")
-_SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+")
+# English sentences end with .!? followed by whitespace; CJK sentences end with
+# 。！？； and carry no trailing whitespace, so the CJK arm uses \s* (zero-width
+# ok). English "." still requires trailing whitespace so decimals like 3.14
+# are not split.
+_SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+|(?<=[。！？；;])\s*")
 
 
 @dataclass(frozen=True)

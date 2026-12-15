@@ -54,6 +54,30 @@ def test_split_speech_text_chunks_on_sentence_boundaries() -> None:
     assert split_speech_text(text, chunk_chars=30) == ["One sentence. Two sentence.", "Three sentence."]
 
 
+def test_split_speech_text_chunks_on_cjk_sentence_boundaries() -> None:
+    # CJK sentences end with 。！？； and carry no trailing whitespace, so the
+    # boundary regex must split on them even with zero-width gaps. Sentences are
+    # then packed back together (space-joined) up to the cap; without the CJK arm
+    # this run-on would hard-split mid-sentence into "…第三" / "句？".
+    text = "第一句。第二句！第三句？"
+    assert split_speech_text(text, chunk_chars=10) == ["第一句。 第二句！", "第三句？"]
+
+
+def test_split_speech_text_hard_splits_cjk_runover_cap() -> None:
+    # A CJK run-on with no punctuation must still split into <= cap pieces so a
+    # chunk can never overflow Kokoro's 510-phoneme ceiling.
+    text = "你好世界" * 12  # 48 chars, no boundaries
+    chunks = split_speech_text(text, chunk_chars=20)
+    assert chunks and all(len(c) <= 20 for c in chunks)
+    assert "".join(chunks) == text
+
+
+def test_split_speech_text_keeps_decimal_points_intact() -> None:
+    # English "." only ends a sentence when followed by whitespace, so decimals
+    # like 3.14 must not be treated as sentence boundaries.
+    assert split_speech_text("Pi is 3.14 exactly.", chunk_chars=40) == ["Pi is 3.14 exactly."]
+
+
 def test_grok_transcription_key_prefers_config_then_oidc(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("XAI_API_KEY", raising=False)
     monkeypatch.setattr(
