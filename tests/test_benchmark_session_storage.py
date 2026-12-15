@@ -46,7 +46,10 @@ def test_session_storage_benchmark_emits_auditable_windows_safe_result(tmp_path:
     assert result["correctness"] == "PASS"
     assert result["git"]["commit"] == head
     assert isinstance(result["git"]["dirty"], bool)
-    assert result["dependencies"]["uv_lock_sha256"]
+    # uv.lock was removed from the repo (chore: remove uv lockfile); the
+    # benchmark reports null for it when the file is absent.
+    if (repo / "uv.lock").is_file():
+        assert result["dependencies"]["uv_lock_sha256"]
     assert result["dependencies"]["installed_sha256"]
     assert result["python"]["executable"] == sys.executable
     assert result["target_module"].startswith(str(repo.resolve()))
