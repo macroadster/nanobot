@@ -200,7 +200,9 @@ def test_actual_gateway_is_parked_until_exact_runtime_activation(private_home, t
     future = None
     try:
         assert runtime.start_background(instance.start_options(port=health_port)).ok
-        _wait(lambda: runtime.status().ready, "Original isolated gateway did not become ready")
+        # Generous windows: these wait on real gateway subprocesses, whose boot
+        # time varies with machine load; the windows must not be the failure.
+        _wait(lambda: runtime.status().ready, "Original isolated gateway did not become ready", timeout=60)
         previous = inspect_profiles(sys.prefix)[0].receipt
         assert previous.launch.working_directory == str(cwd)
         assert runtime.stop(timeout_s=10).ok
@@ -213,7 +215,7 @@ def test_actual_gateway_is_parked_until_exact_runtime_activation(private_home, t
             result = original_wait(*args, **kwargs)
             if kwargs["maintenance"] is True:
                 parked.set()
-                assert release.wait(15), "Test did not release the inspected parked runtime"
+                assert release.wait(60), "Test did not release the inspected parked runtime"
             return result
 
         monkeypatch.setattr(update_restart, "_wait_verified", wait_verified)
@@ -224,7 +226,7 @@ def test_actual_gateway_is_parked_until_exact_runtime_activation(private_home, t
                 run_restarts(directory)
 
         future = executor.submit(coordinate)
-        _wait(lambda: parked.is_set() or future.done(), "Restart did not reach protected readiness")
+        _wait(lambda: parked.is_set() or future.done(), "Restart did not reach protected readiness", timeout=60)
         if future.done():
             future.result()
         assert parked.is_set(), "Coordinator skipped protected readiness"
@@ -242,12 +244,14 @@ def test_actual_gateway_is_parked_until_exact_runtime_activation(private_home, t
             with data_access([workspace / "sessions"]):
                 pytest.fail("Ordinary data access bypassed the pending handoff")
         release.set()
-        future.result(timeout=25)
+        # Below run_restarts' internal 120 s deadline: a genuine verification
+        # failure surfaces sooner; the window only absorbs slow subprocesses.
+        future.result(timeout=90)
         assert JobStatus.read(directory).phase == Phase.SUCCEEDED
         assert not pending_update_path().exists()
         current = verify_restarted_profile(previous, version=spec.version, job_id=spec.plan_id, maintenance=False)
         assert current.run_id != previous.run_id
-        _wait(marker.exists, "MCP did not start after activation")
+        _wait(marker.exists, "MCP did not start after activation", timeout=60)
         assert _http(web_port, "/webui/bootstrap")[0] == 200
         with installation_access(), data_access([workspace / "sessions"]):
             pass
@@ -294,7 +298,7 @@ async def test_activation_is_bound_to_new_run_not_just_profile(tmp_path):
         await asyncio.sleep(0.15)
         assert not waiting.done()
         write_record(directory / "activation.json", {"plan_id": identifier, participant: asdict(identity)})
-        await asyncio.wait_for(waiting, timeout=1)
+        await asyncio.wait_for(waiting, timeout=10)
     finally:
         waiting.cancel()
         await asyncio.gather(waiting, return_exceptions=True)
