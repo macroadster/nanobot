@@ -61,6 +61,10 @@ def test_service_account_and_private_path_are_offered_without_sudo(tmp_path, mon
         return original_stat(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "stat", stat)
+    # _LOCATE blanks runtime_user when the unit's service account equals the
+    # probe's current user (covered by test_multiple_configs_and_custom_service_path);
+    # pin the current user so the harness does not depend on the runner's uid.
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: SimpleNamespace(pw_name="probe-runner"))
     monkeypatch.setattr(pwd, "getpwnam", lambda name: SimpleNamespace(pw_dir=str(tmp_path)))
     result, calls = locate(monkeypatch, capsys, tmp_path / "missing.json",
                            "nanobot-team.service loaded active running\n",
