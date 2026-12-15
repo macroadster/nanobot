@@ -5,7 +5,7 @@ type Role = "user" | "assistant" | "tool" | "system";
 
 /** "trace" rows are intermediate agent breadcrumbs (tool-call hints,
  * progress pings) that should not be rendered as conversational replies. */
-type MessageKind = "message" | "trace" | "compaction";
+type MessageKind = "message" | "trace" | "compaction" | "turn_stopped";
 
 export interface UIContextCompaction extends ContextCompaction {
   contextSnapshot?: ContextSnapshot;
@@ -17,6 +17,7 @@ export interface UIContextCompaction extends ContextCompaction {
 
 export type UITurnPhase = "user" | "reasoning" | "activity" | "answer" | "complete";
 export type MessageDeliveryStatus = "sending" | "accepted" | "failed";
+export type InputProcessingStatus = "pending" | "consumed";
 export type MessageDeliveryErrorKind =
   | "message_too_big"
   | "workspace_scope_rejected"
@@ -112,12 +113,20 @@ export interface RetryStatus extends WireRetryStatus {
   next_retry_at?: number;
   turn_id?: string;
 }
+export interface TriggerCommandResultInfo {
+  id: string;
+  name: string;
+  command: string;
+}
+
+
 export interface UIMessage {
   id: string;
   role: Role;
   content: string;
   /** Literal output bypasses Markdown and content-based reply recognition. */
   renderAs?: "text";
+  sideChannel?: true;
   /** Invocation-time snapshots, never resolved from today's model presets. */
   responseSources?: ResponseSource[];
   /** Stable input identity, independent of its arrival or execution turn. */
@@ -126,6 +135,8 @@ export interface UIMessage {
   responseInputIds?: string[];
   kind?: MessageKind;
   isStreaming?: boolean;
+  /** The answer no longer accepts deltas, but keeps streaming presentation until turn end. */
+  answerClosed?: boolean;
   createdAt: number;
   /** For trace rows: each individual hint line, so consecutive hints can
    * render as a single collapsible group. */
@@ -143,8 +154,8 @@ export interface UIMessage {
   activityKind?: "model";
   /** Context-compaction lifecycle rendered as a standalone channel notice. */
   compaction?: UIContextCompaction;
-  /** Display-only localization marker for fixed /compact command replies. */
-  compactReply?: "empty" | "failed";
+  /** Announce a newly received stop, never one restored from history. */
+  announceStop?: true;
   /** User turn: optimistic blob URLs for preview. Replay: placeholder chips. */
   images?: UIImage[];
   media?: UIMediaAttachment[];
@@ -184,7 +195,10 @@ export interface UIMessage {
   reasoningStreamId?: string;
   /** Ephemeral delivery lifecycle for optimistic user messages. */
   deliveryStatus?: MessageDeliveryStatus;
+  /** Live UI hint; not part of the persisted transcript. */
+  processingStatus?: InputProcessingStatus;
   deliveryErrorKind?: MessageDeliveryErrorKind;
+  deliveryErrorDetail?: string;
 }
 
 /** Turn-owned telemetry, not a transcript row or body-history source. */
@@ -305,7 +319,7 @@ export interface SessionAutomationJob {
       status: "ok" | "error" | "skipped" | string;
       duration_ms?: number;
       error?: string | null;
-      webui_session_key?: string | null; // null: external chat; absent: older host.
+      webui_session_key?: string | null; // null: external chat; absent: local_trigger or summary-only record.
     }>;
   };
   origin?: {
@@ -340,6 +354,11 @@ export interface AutomationUpdatePayload {
     expr?: string;
     tz?: string;
   };
+}
+
+export interface SessionDeleteItem {
+  key: string;
+  label: string;
 }
 
 export interface SessionDeleteResult {
@@ -453,6 +472,8 @@ export interface ToolProgressEvent {
   version?: number;
   phase?: "start" | "end" | "error" | string;
   call_id?: string;
+  /** Shared identifier for concurrency-safe tool calls executed in the same parallel batch. */
+  batch_id?: string;
   name?: string;
   arguments?: unknown;
   result?: unknown;
@@ -486,20 +507,60 @@ export interface UIFileEdit {
   error?: string;
   pending?: boolean;
   diff?: UIFileDiff;
+  /** On completion: omitted for an exact first edit; null when the turn delta is unavailable. */
+  turn_diff?: { added: number; deleted: number; diff?: UIFileDiff } | null;
+}
+
+export type CodexFastMode = boolean | "ultrafast";
+
+export interface SessionModelOptions {
+  /** Null explicitly inherits the preset/provider value. */
+  reasoning_effort: string | null;
+  codex_fast_mode: CodexFastMode | null;
+}
+
+export interface ModelOptionsCapability {
+  reasoning_effort: { default: string | null; values: string[] };
+  codex_fast_mode?: { default: CodexFastMode; ultrafast_supported?: boolean };
+}
+
+export interface ActiveDialogueRow {
+  key: string;
+  sequence: number;
+  viewed_until_ms: number;
+  active_until_ms: number;
+  queued: boolean;
+  unread: boolean;
+  running: boolean;
+  recovery: boolean;
+  pinned: boolean;
+}
+
+export interface ActiveDialogueIntent {
+  viewed?: true;
+  queued?: boolean;
+  unread?: boolean;
+  pinned?: boolean;
 }
 
 export interface ChatSummary {
-  /** Server-side session key, e.g. ``websocket:abcd-...``. */
+  archived?: boolean;
+  kind?: "channel";
+  channelPlatformEnabled?: boolean;
+  /** Canonical persisted key for HTTP, routing, and caches. */
   key: string;
-  /** Local channel + chat_id parts derived from ``key`` for convenience. */
   channel: string;
+  /** WebSocket address: native chat ID or a server-issued opaque channel alias. */
   chatId: string;
   createdAt: string | null;
   updatedAt: string | null;
+  /** Latest visible message or display thread activity; never a visit or metadata write. */
+  conversationActivityMs?: number | null;
   title?: string;
   preview: string;
   /** Model preset persisted for this session; null means it still follows the global default. */
   modelPreset?: string | null;
+  modelOptions?: SessionModelOptions;
   /** Unix epoch seconds when this session currently has a turn in flight. */
   runStartedAt?: number | null;
   /** Durable recovery state that needs attention after an interrupted turn. */
@@ -552,6 +613,7 @@ export interface WorkspacesPayload {
   recent_projects?: ProjectDirectory[];
   favorite_projects?: ProjectDirectory[];
   host?: { name: string; platform: string };
+  locations?: { home: string; desktop: string | null; drives: (ProjectDirectory & { fixed: boolean })[] };
   controls: {
     can_change_project: boolean;
     can_browse_directories?: boolean;
@@ -587,7 +649,6 @@ export interface SidebarViewState {
 export interface SidebarStatePayload {
   schema_version: number;
   pinned_keys: string[];
-  archived_keys: string[];
   session_order: string[];
   title_overrides: Record<string, string>;
   project_name_overrides: Record<string, string>;
@@ -635,7 +696,6 @@ export interface WebUIIngressLimits {
 }
 
 export type RuntimeSurface = "browser" | "native";
-type RestartBehavior = "none" | "nextTurn" | "engineRestart" | "appRestart";
 type SettingsApplyStatus =
   | "idle"
   | "pending"
@@ -676,6 +736,7 @@ interface ProviderModelInfo {
   reasoning_efforts?: string[];
   default_reasoning_effort?: string;
   supports_backend_search?: boolean;
+  supports_ultrafast?: boolean | null;
   api?: ModelAPIConfig | null;
 }
 
@@ -686,6 +747,7 @@ export interface ProviderModelsPayload {
     | "available"
     | "unsupported"
     | "not_configured"
+    | "auth_error"
     | "missing_api_base"
     | "error";
   catalog_kind:
@@ -702,6 +764,32 @@ export interface ProviderModelsPayload {
   model_count: number;
   message?: string | null;
   fetched_at?: number;
+}
+
+export interface ProviderConnectionTestRequest {
+  api?: ModelAPIConfig | null;
+  extraHeaders?: string;
+  extraQuery?: string;
+  provider: string;
+  apiKey?: string;
+  apiBase?: string;
+  use_proxy?: boolean;
+}
+
+export interface ProviderConnectionTestPayload {
+  verification?: "verified" | "reachable" | "unauthorized" | "forbidden" | "rateLimited" | "unsupported"
+    | "invalid" | "reenter" | "networkError" | "timeout" | "failed" | null;
+  provider: string;
+  status:
+    | "ok"
+    | "auth_error"
+    | "not_configured"
+    | "missing_api_base"
+    | "unsupported"
+    | "error";
+  ok: boolean;
+  model_count: number;
+  message?: string | null;
 }
 
 export interface ProviderOAuthAuthorizationRequired {
@@ -734,7 +822,42 @@ export interface SandboxCheck {
   supported_backend: "bwrap" | "seatbelt" | null;
 }
 
-export interface SettingsPayload {
+export interface RestartState {
+  requires_restart: boolean;
+  restart_required_sections: string[];
+  restart_required_reasons: string[];
+}
+
+interface UsageCounters {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cache_read_observed_input_tokens: number;
+  cache_write_observed_input_tokens: number;
+  cache_miss_tokens?: number;
+  cache_unknown_tokens?: number;
+  total_tokens: number;
+  requests: number;
+}
+
+interface UsageDetails {
+  reported_tokens: number;
+  estimated_tokens: number;
+  reported_requests: number;
+  estimated_requests: number;
+  successful_requests: number;
+  failed_requests: number;
+  generation_ms: number;
+  measured_output_tokens: number;
+  ttft_ms: number;
+  timed_requests: number;
+  duration_ms: number;
+}
+
+type DailyUsage = UsageCounters & Partial<UsageDetails>;
+
+export interface SettingsPayload extends RestartState {
   runtime_config?: Record<string, RuntimeConfigValue>;
   surface?: RuntimeSurface;
   runtime_surface?: RuntimeSurface;
@@ -743,7 +866,6 @@ export interface SettingsPayload {
     status: SettingsApplyStatus;
     sections: string[];
   };
-  restart_behavior_by_section?: Record<string, RestartBehavior>;
   agent: {
     model: string;
     provider: string;
@@ -773,6 +895,8 @@ export interface SettingsPayload {
     temperature: number;
     reasoning_effort: string | null;
     reasoning_effort_values?: string[];
+    codex_fast_mode?: CodexFastMode | null;
+    model_options?: ModelOptionsCapability;
     supports_images?: boolean;
     api?: ModelAPIConfig | null;
     extra_headers?: Record<string, string> | null;
@@ -781,12 +905,9 @@ export interface SettingsPayload {
   }>;
   model_call_order: string[];
   model_call_order_editable: boolean;
+  image_fallback_configured?: boolean;
   /** Whether an actual legacy model configuration is available to convert. */
   model_configuration_migratable?: boolean;
-  /** Host can resolve the default request API for an unsaved model configuration. */
-  model_api_resolution_supported?: boolean;
-  provider_api_configuration_supported?: boolean;
-  model_request_overrides_supported?: boolean;
   created_model_preset?: string;
   created_provider?: string;
   providers: Array<{
@@ -795,17 +916,32 @@ export interface SettingsPayload {
     is_custom?: boolean;
     configured: boolean;
     auth_type?: "api_key" | "oauth";
+    is_inference_platform?: boolean;
+    endpoint_presets?: {
+      family?: string;
+      protocol?: string;
+      recommended?: boolean;
+      require_selection: boolean;
+      choices: Array<{
+        region: string;
+        plan: string;
+        api_base: string;
+        aliases: string[];
+      }>;
+    };
     api_key_required?: boolean;
+    connection_test_supported?: boolean;
     api_key_hint?: string | null;
     api_base?: string | null;
     default_api_base?: string | null;
     model_selectable?: boolean;
     model_catalog?: ProviderModelsPayload["catalog_kind"];
-    model_api_configurable?: boolean;
     /** Request formats allowed by this connection, or adapter formats when undeclared. */
     request_apis?: ProviderRequestAPI[];
     adapter_request_apis?: ProviderRequestAPI[];
     provider_api_configurable?: boolean;
+    codex_fast_mode_supported?: boolean;
+    codex_ultrafast_models?: string[];
     api?: ModelAPIConfig | null;
     oauth_account?: string | null;
     oauth_expires_at?: number | null;
@@ -915,55 +1051,9 @@ export interface SettingsPayload {
     };
   };
   usage?: {
-    days: Array<{
+    days: Array<DailyUsage & {
       date: string;
-      input_tokens: number;
-      output_tokens: number;
-      cache_read_tokens: number;
-      cache_write_tokens: number;
-      cache_read_observed_input_tokens: number;
-      cache_write_observed_input_tokens: number;
-      cache_miss_tokens?: number;
-      cache_unknown_tokens?: number;
-      total_tokens: number;
-      reported_tokens?: number;
-      estimated_tokens?: number;
-      requests: number;
-      reported_requests?: number;
-      estimated_requests?: number;
-      successful_requests?: number;
-      failed_requests?: number;
-      generation_ms?: number;
-      measured_output_tokens?: number;
-      ttft_ms?: number;
-      timed_requests?: number;
-      duration_ms?: number;
-      sources?: Record<
-        "user" | "api" | "cron" | "dream" | "system" | string,
-        {
-          input_tokens: number;
-          output_tokens: number;
-          cache_read_tokens: number;
-          cache_write_tokens: number;
-          cache_read_observed_input_tokens: number;
-          cache_write_observed_input_tokens: number;
-          cache_miss_tokens?: number;
-          cache_unknown_tokens?: number;
-          total_tokens: number;
-          reported_tokens?: number;
-          estimated_tokens?: number;
-          requests: number;
-          reported_requests?: number;
-          estimated_requests?: number;
-          successful_requests?: number;
-          failed_requests?: number;
-          generation_ms?: number;
-          measured_output_tokens?: number;
-          ttft_ms?: number;
-          timed_requests?: number;
-          duration_ms?: number;
-        }
-      >;
+      sources?: Record<string, DailyUsage>;
     }>;
     revision?: string;
     range_start?: string;
@@ -982,31 +1072,7 @@ export interface SettingsPayload {
     cache_read_tokens_30d?: number;
     cache_read_observed_input_tokens_30d?: number;
     cache_read_rate_30d?: number | null;
-    providers_30d?: Array<{
-      provider: string;
-      model: string;
-      input_tokens: number;
-      output_tokens: number;
-      cache_read_tokens: number;
-      cache_write_tokens: number;
-      cache_read_observed_input_tokens: number;
-      cache_write_observed_input_tokens: number;
-      cache_miss_tokens?: number;
-      cache_unknown_tokens?: number;
-      total_tokens: number;
-      reported_tokens: number;
-      estimated_tokens: number;
-      requests: number;
-      successful_requests: number;
-      failed_requests: number;
-      reported_requests: number;
-      estimated_requests: number;
-      generation_ms: number;
-      measured_output_tokens: number;
-      ttft_ms: number;
-      timed_requests: number;
-      duration_ms: number;
-    }>;
+    providers_30d?: Array<UsageCounters & UsageDetails & { provider: string; model: string }>;
     model_days_30d?: Array<{
       date: string;
       provider: string;
@@ -1045,8 +1111,6 @@ export interface SettingsPayload {
     exec_path_prepend_set: boolean;
     exec_path_append_set: boolean;
   };
-  requires_restart: boolean;
-  restart_required_sections?: Array<"runtime" | "browser" | "image">;
   version?: {
     current: string;
     commit?: string | null;
@@ -1171,6 +1235,7 @@ export interface NanobotFeatureInfo {
   instances?: NanobotChannelInstanceInfo[];
     installed: boolean;
     requires_dependencies?: boolean;
+    dependencies?: string[];
     ready: boolean;
   status: "enabled" | "missing_dependency" | "not_enabled" | string;
   install_supported: boolean;
@@ -1215,14 +1280,14 @@ export interface NanobotChannelInstanceInfo {
 
 export type ChannelRuntimeStatus = "running" | "starting" | "failed" | "stopped" | string;
 
-export interface NanobotFeaturesPayload {
+export interface NanobotFeaturesPayload extends Partial<RestartState> {
   features: NanobotFeatureInfo[];
   enabled_count: number;
-  requires_restart?: boolean;
   last_action?: {
     ok: boolean;
     message: string;
     enabled?: boolean;
+    hot_reload?: boolean;
   };
 }
 
@@ -1295,7 +1360,22 @@ interface McpPresetField {
   env_var?: string | null;
 }
 
+export interface McpServerIcon {
+  src: string;
+  mimeType?: string;
+  sizes?: string[];
+  theme?: "light" | "dark";
+}
+
+export interface AgentPluginSkillInfo {
+  name: string;
+  description: string;
+}
+
+export type McpPresetAction = "enable" | "disable" | "remove" | "test" | "reconnect" | "sign_out" | "proxy";
+
 export interface McpPresetInfo {
+  icons?: McpServerIcon[];
   name: string;
   display_name: string;
   category: string;
@@ -1304,7 +1384,12 @@ export interface McpPresetInfo {
   transport: "stdio" | "streamableHttp" | "sse" | "oauth" | string;
   auth?: "oauth" | null;
   use_proxy?: boolean;
+  proxy_apply_status?: "applying" | "applied" | "failed";
   requires: string;
+  permissions?: string[];
+  plugin_skills?: AgentPluginSkillInfo[];
+  plugin_servers?: string[];
+  version?: string;
   note: string;
   install_supported: boolean;
   installed: boolean;
@@ -1319,6 +1404,7 @@ export interface McpPresetInfo {
   connection_summary: string;
   tool_count?: number;
   tool_names?: string[];
+  tool_descriptions?: Record<string, string>;
   checked_at?: string | null;
   error?: string | null;
   enabled_tools?: string[];
@@ -1336,7 +1422,7 @@ type McpOAuthFlowStatus =
   | "failed"
   | "cancelled";
 
-export interface McpOAuthFlowPayload {
+export interface McpOAuthFlowPayload extends Partial<RestartState> {
   flow_id: string;
   name: string;
   status: McpOAuthFlowStatus;
@@ -1351,11 +1437,11 @@ export interface McpOAuthFlowPayload {
   };
 }
 
-export interface McpPresetsPayload {
+export interface McpPresetsPayload extends Partial<RestartState> {
+  plugin_server_icons?: Record<string, McpServerIcon[]>;
   presets: McpPresetInfo[];
   proxy_configured?: boolean;
   installed_count: number;
-  requires_restart?: boolean;
   hot_reload?: {
     ok: boolean;
     message: string;
@@ -1379,6 +1465,7 @@ export interface McpPresetsPayload {
     verification_failed?: string[];
     tool_count?: number;
     tool_names?: string[];
+    tool_descriptions?: Record<string, string>;
     checked_at?: string | null;
     error?: string | null;
   };
@@ -1405,14 +1492,12 @@ export interface ChannelConfigurePayload {
   nanobot_features?: NanobotFeaturesPayload;
 }
 
-export interface ModelConfigurationCreate {
-  name: string;
-  provider: string;
-  model: string;
+export interface ModelGenerationSettings {
   maxTokens?: number;
   contextWindowTokens?: number;
   temperature?: number;
   reasoningEffort?: string | null;
+  codexFastMode?: CodexFastMode | null;
   supportsImages?: boolean;
   api?: ModelAPIConfig | null;
   extraHeaders?: string;
@@ -1420,20 +1505,17 @@ export interface ModelConfigurationCreate {
   extraBody?: string;
 }
 
-export interface ModelConfigurationUpdate {
+export interface ModelConfigurationCreate extends ModelGenerationSettings {
+  name: string;
+  provider: string;
+  model: string;
+}
+
+export interface ModelConfigurationUpdate extends ModelGenerationSettings {
   name: string;
   newName?: string;
   provider?: string;
   model?: string;
-  maxTokens?: number;
-  contextWindowTokens?: number;
-  temperature?: number;
-  reasoningEffort?: string | null;
-  supportsImages?: boolean;
-  api?: ModelAPIConfig | null;
-  extraHeaders?: string;
-  extraQuery?: string;
-  extraBody?: string;
 }
 
 export interface ProviderSettingsUpdate {
@@ -1540,6 +1622,7 @@ interface InboundTurnMetadata {
 }
 
 export type InboundEvent =
+  | { event: "history_invalidated"; chat_id: string }
   | { event: "subagent_task"; chat_id: string; task: SubagentTaskSnapshot }
   | { event: "ready"; chat_id: string; client_id: string; upload?: unknown }
   | {
@@ -1547,6 +1630,7 @@ export type InboundEvent =
       chat_id: string;
       request_id?: string;
       temporary?: boolean;
+      live_turn_ids?: string[];
       recovery_state?: RecoveryState;
       usage?: TurnUsage;
     }
@@ -1554,6 +1638,7 @@ export type InboundEvent =
       event: "message_accepted";
       chat_id: string;
       turn_id: string;
+      waiting_for_model?: true;
       media_urls?: UIMediaAttachment[];
       starts_turn?: boolean;
       active_turn_id?: string;
@@ -1563,6 +1648,7 @@ export type InboundEvent =
       event: "user_message";
       chat_id: string;
       text: string;
+      waiting_for_model?: true;
       turn_id?: string;
       active_turn_id?: string;
       starts_turn: boolean;
@@ -1579,6 +1665,8 @@ export type InboundEvent =
       event: "message";
       chat_id: string;
       text: string;
+      side_channel?: true;
+      command_result?: { command: "/model"; switched_preset: string } | { command: "/trigger"; trigger: TriggerCommandResultInfo };
       render_as?: "text";
       reply_to?: string;
       media?: string[];
@@ -1609,6 +1697,8 @@ export type InboundEvent =
       event: "delta";
       chat_id: string;
       text: string;
+      /** On attach, cumulative text from this sequence through turn_seq. */
+      text_from_seq?: number;
       stream_id?: string;
       /** Lightweight provenance for proactive streamed assistant messages. */
       source?: UIMessageSource;
@@ -1643,6 +1733,7 @@ export type InboundEvent =
       event: "reasoning_delta";
       chat_id: string;
       text: string;
+      text_from_seq?: number;
       stream_id?: string;
     } & InboundTurnMetadata)
   | ({
@@ -1675,6 +1766,8 @@ export type InboundEvent =
       run_id: string;
       sequence: number;
       phase: "started" | "completed" | "failed" | "cancelled";
+      /** Inputs being answered by this request; present on started when identified. */
+      response_input_ids?: string[];
       usage?: TurnUsage;
       round_usages?: RoundUsage[];
       context_window_tokens?: number;
@@ -1713,6 +1806,8 @@ export type InboundEvent =
       scope?: "metadata" | "thread" | string;
       workspace_scope?: WorkspaceScopePayload;
     }
+  | { event: "sessions_changed" }
+  | { event: "active_dialogues"; rows: ActiveDialogueRow[] }
   | {
       event: "sidebar_state_updated";
       state: SidebarStatePayload;
@@ -1778,25 +1873,8 @@ export type ThreadProjectionEvent = Extract<
  */
 export type OutboundMedia = import("../../../packages/client-events/attachments").DraftAttachment;
 
-export interface OutboundCliAppMention {
-  name: string;
-  display_name?: string;
-  category?: string;
-  entry_point?: string;
-  logo_url?: string | null;
-  brand_color?: string | null;
-}
-
-export interface OutboundMcpPresetMention {
-  name: string;
-  display_name?: string;
-  category?: string;
-  transport?: string;
-  status?: string;
-  configured?: boolean;
-  logo_url?: string | null;
-  brand_color?: string | null;
-}
+export type OutboundCliAppMention = UICliAppAttachment;
+export type OutboundMcpPresetMention = UIMcpPresetAttachment;
 
 export interface WebuiThreadRecordRange {
   turn: number;
@@ -1836,7 +1914,6 @@ export interface PromptIndex {
 export interface WebuiThreadPersistedPayload {
   schemaVersion: number;
   sessionKey?: string;
-  savedAt?: string;
   /** Cheap server revision used for application-managed conditional revalidation. */
   revision?: string;
   /** Canonical transcript events projected by the same reducer as live events. */
@@ -1885,8 +1962,10 @@ export type Outbound =
       payload: Record<string, unknown>;
     }
   | { type: "fork_chat"; source_chat_id: string; before_user_index: number; title?: string; request_id?: string }
-  | { type: "attach"; chat_id: string }
+  | { type: "attach"; chat_id: string; include_streams?: true }
   | { type: "set_sidebar_state"; state: SidebarStatePayload }
+  | { type: "get_active_dialogues" }
+  | ({ type: "update_active_dialogue"; key: string } & ActiveDialogueIntent)
   | { type: "discard_temporary_chat"; chat_id: string }
   | { type: "set_workspace_scope"; chat_id: string; workspace_scope: WorkspaceScopePayload }
   | { type: "transcribe_audio"; request_id: string; data_url: string; duration_ms?: number }
@@ -1894,6 +1973,7 @@ export type Outbound =
       type: "message";
       chat_id: string;
       content: string;
+      locale?: string;
       media?: import("../../../packages/client-events/attachments").AttachmentReference[];
       cli_apps?: OutboundCliAppMention[];
       mcp_presets?: OutboundMcpPresetMention[];
@@ -1901,6 +1981,7 @@ export type Outbound =
       quoted_context?: string;
       intent?: "create_automation";
       user_shell?: true;
+      model_options?: SessionModelOptions;
       workspace_scope?: WorkspaceScopePayload;
       turn_id?: string;
       /** Ask the gateway to speak the assistant reply with Grok Voice. */

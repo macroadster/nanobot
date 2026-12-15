@@ -55,7 +55,7 @@ TRANSCRIPTION_PROVIDERS: tuple[TranscriptionProviderSpec, ...] = (
     ),
     TranscriptionProviderSpec(
         name="openai",
-        default_model="whisper-1",
+        default_model="gpt-transcribe",
         adapter="nanobot.providers.transcription:OpenAITranscriptionProvider",
     ),
     TranscriptionProviderSpec(

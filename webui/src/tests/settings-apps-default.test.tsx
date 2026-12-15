@@ -1,11 +1,14 @@
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, cleanup, screen } from "@testing-library/react";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import i18n from "@/i18n";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import {
   installSettingsViewTestHooks,
   jsonResponse,
   renderSettingsView,
+  selectToolType,
+  showOnlyReadyTools,
   settingsPayload,
 } from "@/tests/settings-test-utils";
 
@@ -31,6 +34,26 @@ function deferred<T>() {
 describe("Apps default filter", () => {
   installSettingsViewTestHooks();
 
+  it("updates CLI and MCP actions after a language change without losing focus", async () => {
+    const language = i18n.language;
+    onTestFinished(async () => { await i18n.changeLanguage(language); });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [app], installed_count: 0 });
+      if (String(input) === "/api/settings/mcp-presets") return jsonResponse({
+        presets: [{ ...mcp, installed: false, configured: false, available: false, runtime_status: "disconnected" }], installed_count: 0,
+      });
+      return jsonResponse(settingsPayload());
+    }));
+    renderSettingsView({ initialSettings: settingsPayload() });
+    const install = await screen.findByRole("button", { name: i18n.t("settings.cliApps.install") });
+    const connect = screen.getByRole("button", { name: i18n.t("settings.mcp.connectTitle", { name: mcp.display_name }) });
+    connect.focus();
+    await act(() => i18n.changeLanguage("zh-CN"));
+    expect(install).toHaveAccessibleName("安装应用");
+    expect(connect).toHaveAccessibleName("连接 Docs MCP");
+    expect(connect).toHaveFocus();
+  });
+
   it("opens Apps when nothing is ready, including disconnected MCP and disabled plugins", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [app], installed_count: 0 });
@@ -41,8 +64,15 @@ describe("Apps default filter", () => {
     }));
     renderSettingsView({ initialSettings: settingsPayload() });
 
-    expect(await screen.findByRole("heading", { name: "Example App" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "CLI Apps" })).toHaveAttribute("aria-pressed", "true");
+    const appHeading = await screen.findByRole("heading", { name: "Example App" });
+    expect(appHeading).toBeInTheDocument();
+    expect(appHeading.closest("article")).not.toHaveClass("settings-hover");
+    expect(screen.getByRole("radio", { name: "All" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Ready only" })).not.toBeChecked();
+    const mcpHeading = screen.getByRole("heading", { name: "Docs MCP" });
+    expect(mcpHeading).toBeInTheDocument();
+    expect(mcpHeading.closest("article")).toHaveClass("settings-hover");
+    expect(screen.getByRole("heading", { name: "Example Plugin" })).toBeInTheDocument();
   });
 
   it("preserves a manual choice while MCP loads, then defaults to the cached Ready items on re-entry", async () => {
@@ -56,14 +86,16 @@ describe("Apps default filter", () => {
     renderSettingsView({ client, initialSettings: settingsPayload() });
     await act(async () => {});
     expect(screen.queryByRole("heading", { name: "Example App" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "CLI Apps" }));
+    await selectToolType("CLI Apps");
+    await showOnlyReadyTools(false);
     await act(async () => { pending.resolve(jsonResponse({ presets: [mcp], installed_count: 1 })); });
-    expect(screen.getByRole("button", { name: "CLI Apps" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("radio", { name: "CLI Apps" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Ready only" })).not.toBeChecked();
     expect(screen.getByRole("heading", { name: "Example App" })).toBeInTheDocument();
 
     cleanup();
     renderSettingsView({ client, initialSettings: settingsPayload() });
-    expect(screen.getByRole("button", { name: "Ready" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("switch", { name: "Ready only" })).toBeChecked();
     expect(screen.getByRole("heading", { name: "Docs MCP" })).toBeInTheDocument();
   });
 });

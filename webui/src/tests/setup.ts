@@ -1,7 +1,9 @@
 import "@testing-library/jest-dom/vitest";
+import { MotionGlobalConfig } from "motion/react";
 import { beforeAll, beforeEach } from "vitest";
 
-import i18n, { initializeI18n, loadAllLocaleResources } from "@/i18n";
+import i18n, { initializeI18n, loadLocaleResources } from "@/i18n";
+import { normalizeLocale } from "@/i18n/config";
 
 // The DOM test environment does not implement pointer capture used by Radix Select.
 if (!HTMLElement.prototype.hasPointerCapture) {
@@ -13,6 +15,7 @@ if (!HTMLElement.prototype.scrollIntoView) {
   HTMLElement.prototype.scrollIntoView = () => {};
 }
 // happy-dom has no animation timeline; rendered motion is covered in browser tests.
+MotionGlobalConfig.skipAnimations = true;
 if (!Element.prototype.getAnimations) {
   Element.prototype.getAnimations = () => [];
 }
@@ -47,7 +50,11 @@ function createTestStorage(): Storage {
   };
 }
 
-if (typeof window !== "undefined" && typeof localStorage.setItem !== "function") {
+// Node >= 22 defines a global `localStorage` accessor that yields undefined
+// unless --localstorage-file is set, shadowing happy-dom's Storage. Treat a
+// non-functional global as missing so the test shim below is installed.
+if (typeof window !== "undefined"
+  && (typeof localStorage === "undefined" || typeof localStorage.setItem !== "function")) {
   const storage = createTestStorage();
   Object.defineProperty(window, "localStorage", {
     value: storage,
@@ -73,9 +80,19 @@ if (!("randomUUID" in globalThis.crypto)) {
   });
 }
 
+const originalChangeLanguage = i18n.changeLanguage.bind(i18n);
+i18n.changeLanguage = (async (
+  lng?: string,
+  callback?: Parameters<typeof i18n.changeLanguage>[1],
+) => {
+  if (lng) {
+    await loadLocaleResources(normalizeLocale(lng));
+  }
+  return originalChangeLanguage(lng, callback);
+}) as typeof i18n.changeLanguage;
+
 beforeAll(async () => {
   await initializeI18n();
-  await loadAllLocaleResources();
 });
 
 beforeEach(async () => {

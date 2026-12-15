@@ -33,7 +33,7 @@ def _schema(name: str) -> dict:
 
 
 def _install_counter(monkeypatch: pytest.MonkeyPatch) -> None:
-    def estimate(_provider, _model, messages, tools):
+    def estimate(_provider, _model, messages, tools, *, prefix=None):
         del messages
         cost = 100
         for tool in tools or []:
