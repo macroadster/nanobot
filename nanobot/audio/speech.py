@@ -46,6 +46,15 @@ _LANGUAGE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z]{2})?$|^auto$")
 # ok). English "." still requires trailing whitespace so decimals like 3.14
 # are not split.
 _SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+|(?<=[。！？；;])\s*")
+# Kokoro derives the espeak-ng language from the voice id. English voices
+# cannot phonemize Hanzi: speaches' VOCAB filter drops the unrenderable
+# glyphs and the chunk comes back as a silent 44-byte WAV. Route Hanzi text
+# to a Mandarin voice and kana to Japanese; Latin/other text keeps the
+# configured voice. Hangul has no Kokoro voice, so Korean stays on default.
+_ZH_VOICE = "zf_xiaoxiao"  # female Mandarin, matches the assistant persona
+_JA_VOICE = "jf_alpha"  # female Japanese
+_KANA_RE = re.compile(r"[\u3040-\u30ff]")  # hiragana + katakana
+_HANS_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")  # CJK ideographs
 
 
 @dataclass(frozen=True)
@@ -169,6 +178,22 @@ def _tts_language(voice_language: str | None, transcription_language: str | None
     return "auto"
 
 
+def kokoro_voice_for_text(text: str, configured_voice: str) -> str:
+    """Pick the Kokoro voice whose language matches the script of ``text``.
+
+    Hanzi routes to Mandarin, kana to Japanese; Latin/other text keeps
+    ``configured_voice``. An explicitly configured voice (anything other
+    than the Kokoro default) always wins, so operators keep full control.
+    """
+    if configured_voice != _KOKORO_DEFAULT_VOICE:
+        return configured_voice
+    if _KANA_RE.search(text):
+        return _JA_VOICE
+    if _HANS_RE.search(text):
+        return _ZH_VOICE
+    return configured_voice
+
+
 def resolve_voice_config(config: Config) -> EffectiveVoiceConfig:
     """Resolve spoken-reply settings and credentials for the configured provider."""
     voice = config.voice
@@ -236,18 +261,22 @@ async def synthesize_voice_reply(
     chunks = split_speech_text(spoken)
     if not chunks:
         return None
+    voice_id = resolved.voice_id
     if resolved.provider == "kokoro":
+        # Script-based routing keeps CJK replies audible; an explicitly
+        # configured voice is respected as-is (inside the helper).
+        voice_id = kokoro_voice_for_text(spoken, voice_id)
         synth = KokoroTextToSpeech(
             api_key=resolved.api_key or None,
             api_base=resolved.api_base or None,
             model=resolved.model,
-            voice_id=resolved.voice_id,
+            voice_id=voice_id,
         )
     else:
         synth = GrokTextToSpeech(
             api_key=resolved.api_key,
             api_base=resolved.api_base or None,
-            voice_id=resolved.voice_id,
+            voice_id=voice_id,
             language=resolved.language,
         )
 
@@ -290,7 +319,7 @@ async def synthesize_voice_reply(
         "Synthesized {} voice reply ({} bytes, voice={}, chunks={})",
         resolved.provider,
         len(audio),
-        resolved.voice_id,
+        voice_id,
         len(chunks),
     )
     return path

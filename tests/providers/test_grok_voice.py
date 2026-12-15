@@ -10,6 +10,7 @@ import pytest
 
 from nanobot.audio.speech import (
     VOICE_REPLY_META,
+    kokoro_voice_for_text,
     prepare_speech_text,
     resolve_voice_config,
     split_speech_text,
@@ -311,3 +312,67 @@ async def test_synthesize_voice_reply_chunks_long_text(
     assert path is not None
     assert len(seen) > 1
     assert path.read_bytes() == b"".join(f"<{i}>".encode() for i in range(1, len(seen) + 1))
+
+
+def test_kokoro_voice_for_text_routes_by_script() -> None:
+    assert kokoro_voice_for_text("你好世界，今天天气很好。", "af_heart") == "zf_xiaoxiao"
+    assert kokoro_voice_for_text("Hello Maya", "af_heart") == "af_heart"
+    assert kokoro_voice_for_text("こんにちは世界", "af_heart") == "jf_alpha"
+    # mixed English + Hanzi still routes to the Mandarin voice: an English
+    # voice would return silent chunks for the Hanzi, the zh voice merely
+    # accents the Latin words.
+    assert kokoro_voice_for_text("你好，Maya!", "af_heart") == "zf_xiaoxiao"
+    # no Korean voice exists in Kokoro; stay on the configured default
+    assert kokoro_voice_for_text("한국어 텍스트", "af_heart") == "af_heart"
+    # an explicitly configured voice is never overridden by the routing
+    assert kokoro_voice_for_text("你好", "zm_yunxi") == "zm_yunxi"
+
+
+@pytest.mark.asyncio
+async def test_synthesize_voice_reply_routes_chinese_to_zh_voice(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = Config()
+    config.voice.provider = "kokoro"
+    config.voice.voice_id = "af_heart"
+    config.providers.kokoro.api_base = "http://nanobot-audio:8000/v1"
+    monkeypatch.setattr("nanobot.config.loader.load_config", lambda: config)
+    monkeypatch.setattr("nanobot.audio.speech.get_media_dir", lambda _name: tmp_path)
+
+    seen_voices: list[str] = []
+
+    async def fake_synthesize(self, text: str) -> tuple[bytes, str]:  # noqa: ARG001
+        seen_voices.append(self.voice_id)
+        return b"kokoro-audio", ".mp3"
+
+    monkeypatch.setattr(KokoroTextToSpeech, "synthesize", fake_synthesize)
+
+    path = await synthesize_voice_reply("你好世界，今天天气很好。", {VOICE_REPLY_META: True})
+    assert path is not None
+    assert seen_voices == ["zf_xiaoxiao"]
+
+
+@pytest.mark.asyncio
+async def test_synthesize_voice_reply_respects_explicit_voice(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = Config()
+    config.voice.provider = "kokoro"
+    config.voice.voice_id = "zm_yunxi"
+    config.providers.kokoro.api_base = "http://nanobot-audio:8000/v1"
+    monkeypatch.setattr("nanobot.config.loader.load_config", lambda: config)
+    monkeypatch.setattr("nanobot.audio.speech.get_media_dir", lambda _name: tmp_path)
+
+    seen_voices: list[str] = []
+
+    async def fake_synthesize(self, text: str) -> tuple[bytes, str]:  # noqa: ARG001
+        seen_voices.append(self.voice_id)
+        return b"kokoro-audio", ".mp3"
+
+    monkeypatch.setattr(KokoroTextToSpeech, "synthesize", fake_synthesize)
+
+    path = await synthesize_voice_reply("你好世界", {VOICE_REPLY_META: True})
+    assert path is not None
+    assert seen_voices == ["zm_yunxi"]
