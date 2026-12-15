@@ -80,8 +80,14 @@ def prepare_speech_text(text: str, max_chars: int) -> str:
     return cleaned
 
 
-def split_speech_text(text: str, chunk_chars: int = _TTS_CHUNK_CHARS) -> list[str]:
-    """Split prepared speech text into sentence-friendly chunks for TTS."""
+def split_speech_text(text: str, chunk_chars: int | None = None) -> list[str]:
+    """Split prepared speech text into sentence-friendly chunks for TTS.
+
+    ``chunk_chars`` defaults to the current ``_TTS_CHUNK_CHARS`` value, resolved
+    at call time so tests (and runtime tuning) can monkeypatch the module global.
+    """
+    if chunk_chars is None:
+        chunk_chars = _TTS_CHUNK_CHARS
     normalized = re.sub(r"\s+", " ", (text or "")).strip()
     if not normalized:
         return []

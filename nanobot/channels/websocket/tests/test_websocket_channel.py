@@ -2873,7 +2873,9 @@ async def test_send_delta_attaches_grok_voice_on_final_segment(
     audio.write_bytes(b"ID3voice")
     seen: list[tuple[str, bool]] = []
 
-    async def fake_synthesize(text: str, metadata: dict | None) -> Path | None:
+    async def fake_synthesize(
+        text: str, metadata: dict | None, *, on_chunk: Any = None,
+    ) -> Path | None:
         seen.append((
             text,
             isinstance(metadata, dict) and metadata.get("grok_voice_reply") is True,
