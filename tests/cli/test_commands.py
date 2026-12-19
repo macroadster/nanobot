@@ -3175,42 +3175,21 @@ def test_gateway_health_endpoint_binds_and_serves_expected_responses(
             def register_system_job(self, _job) -> None:
                 return None
 
-        class _FakeServer:
-            async def __aenter__(self):
-                return self
+        class _FakeThread:
+            def __init__(self, target, args, name=None, daemon=None, kwargs=None) -> None:
+                captured["target"] = target
+                captured["host"] = args[0]
+                captured["port"] = args[1]
+                captured["kwargs"] = kwargs
 
-            async def __aexit__(self, exc_type, exc, tb) -> bool:
-                return False
-
-            async def serve_forever(self) -> None:
+            def start(self) -> None:
+                sock = captured.get("kwargs", {}).get("health_socket")
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except Exception:
+                        pass
                 raise _StopGatewayError("stop")
-
-        async def _fake_start_server(handler, bind_host: str, port: int):
-            captured["handler"] = handler
-            captured["host"] = bind_host
-            captured["port"] = port
-            return _FakeServer()
-
-        class _FakeReader:
-            def __init__(self, payload: bytes) -> None:
-                self.payload = payload
-
-            async def read(self, _size: int) -> bytes:
-                return self.payload
-
-        class _FakeWriter:
-            def __init__(self) -> None:
-                self.output = b""
-                self.closed = False
-
-            def write(self, data: bytes) -> None:
-                self.output += data
-
-            async def drain(self) -> None:
-                return None
-
-            def close(self) -> None:
-                self.closed = True
 
         with monkeypatch.context() as mp:
             _patch_cli_command_runtime(
@@ -3222,7 +3201,7 @@ def test_gateway_health_endpoint_binds_and_serves_expected_responses(
             _patch_fake_agent_loop(mp, "nanobot.cli.gateway_runtime.AgentLoop", _FakeAgentLoop)
             mp.setattr("nanobot.channels.manager.ChannelManager", _FakeChannelManager)
             mp.setattr("nanobot.cron.service.CronService", _FakeCronService)
-            mp.setattr("asyncio.start_server", _fake_start_server)
+            mp.setattr(cli_gateway_runtime.threading, "Thread", _FakeThread)
 
             result = runner.invoke(app, ["gateway", "--config", str(config_file)])
 
@@ -3234,25 +3213,26 @@ def test_gateway_health_endpoint_binds_and_serves_expected_responses(
             assert ("may be reachable from other devices" in result.stdout) is warns_about_public_bind
             assert ("listening on 0.0.0.0" in result.stdout) is warns_about_public_bind
 
-            health_handler = captured["handler"]
-            assert callable(health_handler)
+            kwargs = captured["kwargs"]
+            assert callable(captured["target"])
 
-            def _call_handler(path: str) -> tuple[str, _FakeWriter]:
-                request = f"GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n".encode()
-                writer = _FakeWriter()
-                asyncio.run(health_handler(_FakeReader(request), writer))
-                return writer.output.decode(), writer
+            def _call(method: str, path: str) -> tuple[str, str, str]:
+                return cli_gateway_runtime._health_response(
+                    method, path,
+                    channels=kwargs["channels"],
+                    require_websocket=kwargs["require_websocket"],
+                    health_identity=kwargs["health_identity"],
+                    bus=kwargs["bus"],
+                    binding_home=kwargs["binding_home"],
+                )
 
-            root_response, root_writer = _call_handler("/")
-            assert root_writer.closed is True
-            assert "HTTP/1.0 404 Not Found" in root_response
-            assert "Connection: close" in root_response
-            assert root_response.endswith("\r\n\r\nNot Found")
+            status, _ctype, body = _call("GET", "/")
+            assert status == "404 Not Found"
+            assert body == "Not Found"
 
-            health_response, health_writer = _call_handler("/health")
-            assert health_writer.closed is True
-            assert "HTTP/1.0 200 OK" in health_response
-            health_body = json.loads(health_response.split("\r\n\r\n", 1)[1])
+            status, _ctype, body = _call("GET", "/health")
+            assert status == "200 OK"
+            health_body = json.loads(body)
             assert health_body.pop("maintenance") is False
             identity = health_body.pop("runtime")
             assert identity["version"] == cli_commands.__version__
@@ -3264,55 +3244,77 @@ def test_gateway_health_endpoint_binds_and_serves_expected_responses(
                 "websocket": "disabled",
             }
 
-            missing_response, missing_writer = _call_handler("/missing")
-            assert missing_writer.closed is True
-            assert "HTTP/1.0 404 Not Found" in missing_response
-            assert missing_response.endswith("\r\n\r\nNot Found")
+            status, _ctype, body = _call("GET", "/live")
+            assert status == "200 OK"
+            assert json.loads(body) == {"status": "alive", "process": "alive"}
 
-            if host == "127.0.0.1":
-                async def _exercise_connection_limit() -> None:
-                    release = asyncio.Event()
-                    all_started = asyncio.Event()
-                    started = 0
+            status, _ctype, body = _call("GET", "/missing")
+            assert status == "404 Not Found"
+            assert body == "Not Found"
 
-                    class _BlockingReader:
-                        async def read(self, _size: int) -> bytes:
-                            nonlocal started
-                            started += 1
-                            if started == cli_gateway_runtime._GATEWAY_HEALTH_MAX_CONNECTIONS:
-                                all_started.set()
-                            await release.wait()
-                            return b"GET /health HTTP/1.1\r\n\r\n"
 
-                    active_writers = [
-                        _FakeWriter()
-                        for _ in range(cli_gateway_runtime._GATEWAY_HEALTH_MAX_CONNECTIONS)
-                    ]
-                    active_tasks = [
-                        asyncio.create_task(health_handler(_BlockingReader(), writer))
-                        for writer in active_writers
-                    ]
-                    await asyncio.wait_for(all_started.wait(), timeout=1)
+def test_health_server_thread_serves_live_and_health() -> None:
+    import socket
+    import threading
+    import urllib.request
 
-                    overflow_writer = _FakeWriter()
-                    await health_handler(_FakeReader(b"GET /health HTTP/1.1\r\n\r\n"), overflow_writer)
-                    assert overflow_writer.closed is True
-                    assert overflow_writer.output == b""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(64)
+    port = sock.getsockname()[1]
 
-                    release.set()
-                    await asyncio.gather(*active_tasks)
+    class _FakeChannels:
+        enabled_channels = ["telegram"]
 
-                asyncio.run(_exercise_connection_limit())
+        def get_status(self) -> dict:
+            return {}
 
-                class _NeverRespondingReader:
-                    async def read(self, _size: int) -> bytes:
-                        await asyncio.Event().wait()
+    class _FakeAdmission:
+        paused = False
 
-                mp.setattr(cli_gateway_runtime, "_GATEWAY_HEALTH_READ_TIMEOUT_SECONDS", 0.01)
-                timed_out_writer = _FakeWriter()
-                asyncio.run(health_handler(_NeverRespondingReader(), timed_out_writer))
-                assert timed_out_writer.closed is True
-                assert timed_out_writer.output == b""
+    class _FakeBus:
+        admission = _FakeAdmission()
+
+    identity = cli_gateway_runtime.GatewayHealthIdentity("a" * 64, "b" * 32, cli_commands.__version__)
+    shutdown_event = asyncio.Event()
+    thread = threading.Thread(
+        target=cli_gateway_runtime._health_server_thread,
+        args=("127.0.0.1", port),
+        kwargs=dict(
+            health_socket=sock,
+            channels=_FakeChannels(),
+            require_websocket=False,
+            health_identity=identity,
+            bus=_FakeBus(),
+            binding_home=None,
+            gateway_instance=MagicMock(),
+            shutdown_event=shutdown_event,
+        ),
+        daemon=True,
+    )
+    thread.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/live") as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read()) == {"status": "alive", "process": "alive"}
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health") as resp:
+            assert resp.status == 200
+            body = json.loads(resp.read())
+            assert body["ready"] is True
+            assert body["status"] == "ok"
+            assert body["runtime"]["version"] == cli_commands.__version__
+        status = None
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/missing") as resp:
+                status = resp.status
+        except urllib.error.HTTPError as e:
+            status = e.code
+        assert status == 404
+    finally:
+        shutdown_event.set()
+        thread.join(timeout=5)
+        assert not thread.is_alive()
 
 
 def test_gateway_failure_exits_nonzero_after_cleanup(monkeypatch, tmp_path: Path) -> None:
@@ -3411,18 +3413,18 @@ def test_gateway_failure_exits_nonzero_after_cleanup(monkeypatch, tmp_path: Path
             def register_system_job(self, _job) -> None:
                 return None
 
-        class _FakeServer:
-            async def __aenter__(self):
-                return self
+        class _FakeHealthThread:
+            def __init__(self, target, args, name=None, daemon=None, kwargs=None) -> None:
+                self._sock = (kwargs or {}).get("health_socket")
 
-            async def __aexit__(self, exc_type, exc, tb) -> bool:
-                return False
-
-            async def serve_forever(self) -> None:
+            def start(self) -> None:
+                # Close the real bind socket so the next case can reuse the port.
+                if self._sock is not None:
+                    try:
+                        self._sock.close()
+                    except Exception:
+                        pass
                 raise _StopGatewayError("gateway runtime failed")
-
-        async def _fake_start_server(_handler, _host: str, _port: int):
-            return _FakeServer()
 
         with monkeypatch.context() as mp:
             _patch_cli_command_runtime(
@@ -3435,7 +3437,10 @@ def test_gateway_failure_exits_nonzero_after_cleanup(monkeypatch, tmp_path: Path
             mp.setattr("nanobot.cli.gateway_runtime.MCPProvider", _FakeMCPProvider)
             mp.setattr("nanobot.channels.manager.ChannelManager", _FakeChannelManager)
             mp.setattr("nanobot.cron.service.CronService", _FakeCronService)
-            mp.setattr("asyncio.start_server", _fake_start_server)
+            if failure_phase == "runtime":
+                # The health thread is the runtime failure point; make its
+                # start raise so the gateway exits through the crash path.
+                mp.setattr(cli_gateway_runtime.threading, "Thread", _FakeHealthThread)
 
             result = runner.invoke(app, ["gateway", "--config", str(config_file)])
 
@@ -3555,19 +3560,6 @@ def test_gateway_shutdown_event_exits_forever_runtime_tasks(
         def register_system_job(self, _job) -> None:
             return None
 
-    class _FakeServer:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, exc_type, exc, tb) -> bool:
-            return False
-
-        async def serve_forever(self) -> None:
-            await asyncio.Event().wait()
-
-    async def _fake_start_server(_handler, _host: str, _port: int):
-        return _FakeServer()
-
     install_shutdown_handlers = cli_gateway_runtime._install_gateway_shutdown_handlers
 
     def _install_shutdown_handlers(loop, event, tasks, print_status):
@@ -3603,7 +3595,6 @@ def test_gateway_shutdown_event_exits_forever_runtime_tasks(
     _patch_fake_agent_loop(monkeypatch, "nanobot.cli.gateway_runtime.AgentLoop", _FakeAgentLoop)
     monkeypatch.setattr("nanobot.channels.manager.ChannelManager", _FakeChannelManager)
     monkeypatch.setattr("nanobot.cron.service.CronService", _FakeCronService)
-    monkeypatch.setattr("asyncio.start_server", _fake_start_server)
     monkeypatch.setattr(
         "nanobot.cli.gateway_runtime._install_gateway_shutdown_handlers",
         _install_shutdown_handlers,

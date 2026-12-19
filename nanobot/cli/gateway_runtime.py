@@ -1,5 +1,8 @@
 import asyncio
 import signal
+import socket
+import threading
+import time
 from collections.abc import Callable, Iterable
 from contextlib import ExitStack, suppress
 from dataclasses import asdict, replace
@@ -331,6 +334,36 @@ def _gateway_readiness_payload(channels: Any, *, require_websocket: bool = False
     }
 
 
+def _health_response(
+    method: str,
+    path: str,
+    *,
+    channels: Any,
+    require_websocket: bool,
+    health_identity: GatewayHealthIdentity,
+    bus: MessageBus,
+    binding_home: str | None,
+) -> tuple[str, str, str]:
+    """Build the response for a health-endpoint request.
+
+    Returns (status, content_type, body). /live answers 200 while the process
+    is alive; /health keeps readiness semantics (200 when ready, 503 otherwise).
+    """
+    import json as _json
+
+    if method == "GET" and path == "/live":
+        return "200 OK", "application/json", _json.dumps({"status": "alive", "process": "alive"})
+    if method == "GET" and path == "/health":
+        ready, payload = _gateway_readiness_payload(channels, require_websocket=require_websocket)
+        if binding_home is not None:
+            ready = False
+            payload.update(ready=False, status="degraded")
+        payload["runtime"] = asdict(health_identity)
+        payload["maintenance"] = bus.admission.paused
+        return ("200 OK" if ready else "503 Service Unavailable"), "application/json", _json.dumps(payload)
+    return "404 Not Found", "text/plain", "Not Found"
+
+
 async def _close_gateway_runtime(
     agent: AgentLoop,
     mcp_provider: MCPProvider,
@@ -451,6 +484,120 @@ def _run_gateway(
                 webui_dev_server=webui_dev_server,
             )
 
+
+def _health_server_thread(
+    host: str,
+    health_port: int,
+    *,
+    health_socket: socket.socket | None,
+    channels: Any,
+    require_websocket: bool,
+    health_identity: GatewayHealthIdentity,
+    bus: MessageBus,
+    binding_home: str | None,
+    gateway_instance: GatewayInstance,
+    shutdown_event: asyncio.Event,
+) -> None:
+    """Threaded health/liveness server — off the main event loop.
+
+    /live answers 200 while the process is alive, without touching the
+    gateway's event loop, so a busy turn can no longer trip the liveness
+    probe and restart the pod mid-work. /health keeps the readiness
+    semantics (200 when ready, 503 otherwise) and is served from the
+    same thread, so it stays responsive while the loop is blocked.
+    """
+    sock = health_socket
+    if sock is None:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, health_port))
+        sock.listen(64)
+
+    slots = threading.Semaphore(_GATEWAY_HEALTH_MAX_CONNECTIONS)
+    state = {"binding_home": binding_home}
+
+    def _gate() -> None:
+        # A PID claim (or even a reserved port) isn't a successful launch.
+        # Publish home selectors once ready, even when nobody polls /health.
+        from nanobot.config.selectors import remember_home_selectors
+
+        while not _gateway_readiness_payload(channels, require_websocket=require_websocket)[0]:
+            if shutdown_event.is_set():
+                return
+            time.sleep(0.1)
+        remember_home_selectors(state["binding_home"], gateway_instance.config_path, gateway_instance.workspace)
+        state["binding_home"] = None
+
+    if state["binding_home"] is not None:
+        threading.Thread(target=_gate, name="nanobot-health-gate", daemon=True).start()
+
+    def handle(conn: socket.socket) -> None:
+        acquired = False
+        try:
+            acquired = slots.acquire(blocking=False)
+            if not acquired:
+                conn.close()
+                return
+            conn.settimeout(_GATEWAY_HEALTH_READ_TIMEOUT_SECONDS)
+            data = b""
+            while len(data) < 4096:
+                try:
+                    chunk = conn.recv(4096 - len(data))
+                except Exception:
+                    return
+                if not chunk:
+                    break
+                data += chunk
+                if b"\r\n\r\n" in data:
+                    break
+            request_line = data.split(b"\r\n", 1)[0].decode("utf-8", errors="replace") if data else ""
+            parts = request_line.split(" ")
+            method, path = (parts[0], parts[1]) if len(parts) >= 2 else ("", "")
+
+            status, content_type, body = _health_response(
+                method, path,
+                channels=channels,
+                require_websocket=require_websocket,
+                health_identity=health_identity,
+                bus=bus,
+                binding_home=state["binding_home"],
+            )
+
+            resp = (
+                f"HTTP/1.0 {status}\r\n"
+                f"Content-Type: {content_type}\r\n"
+                f"Content-Length: {len(body)}\r\n"
+                "Connection: close\r\n"
+                f"\r\n{body}"
+            )
+            try:
+                conn.sendall(resp.encode())
+            except Exception:
+                pass
+        finally:
+            if acquired:
+                slots.release()
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    sock.setblocking(True)
+    sock.settimeout(0.5)
+    try:
+        while not shutdown_event.is_set():
+            try:
+                conn, _addr = sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            threading.Thread(target=handle, args=(conn,), daemon=True).start()
+    finally:
+        try:
+            sock.close()
+        except Exception:
+            pass
 
 def _run_claimed_gateway(
     config: Config,
@@ -847,77 +994,6 @@ def _run_claimed_gateway(
     else:
         console.print("[yellow]✗[/yellow] Heartbeat: disabled")
 
-    async def _health_server(host: str, health_port: int) -> None:
-        import json as _json
-
-        connection_slots = asyncio.Semaphore(_GATEWAY_HEALTH_MAX_CONNECTIONS)
-        binding_home = gateway_instance.home if update_startup is None else None
-
-        async def handle(
-            reader: asyncio.StreamReader,
-            writer: asyncio.StreamWriter,
-        ) -> None:
-            if connection_slots.locked():
-                writer.close()
-                return
-
-            async with connection_slots:
-                try:
-                    data = await asyncio.wait_for(
-                        reader.read(4096),
-                        timeout=_GATEWAY_HEALTH_READ_TIMEOUT_SECONDS,
-                    )
-                    request_line = data.split(b"\r\n", 1)[0].decode(
-                        "utf-8", errors="replace",
-                    )
-                    method, path = "", ""
-                    parts = request_line.split(" ")
-                    if len(parts) >= 2:
-                        method, path = parts[0], parts[1]
-
-                    if method == "GET" and path == "/health":
-                        ready, payload = _gateway_readiness_payload(channels, require_websocket=webui_socket is not None)
-                        if binding_home is not None:
-                            ready = False
-                            payload.update(ready=False, status="degraded")
-                        payload["runtime"] = asdict(health_identity)
-                        payload["maintenance"] = bus.admission.paused
-                        body = _json.dumps(payload)
-                        status = "200 OK" if ready else "503 Service Unavailable"
-                        content_type = "application/json"
-                    else:
-                        body = "Not Found"
-                        status = "404 Not Found"
-                        content_type = "text/plain"
-
-                    resp = (
-                        f"HTTP/1.0 {status}\r\n"
-                        f"Content-Type: {content_type}\r\n"
-                        f"Content-Length: {len(body)}\r\n"
-                        "Connection: close\r\n"
-                        f"\r\n{body}"
-                    )
-                    writer.write(resp.encode())
-                    await writer.drain()
-                except (asyncio.TimeoutError, ConnectionError):
-                    pass
-                finally:
-                    writer.close()
-
-        server = (await asyncio.start_server(handle, sock=health_socket) if health_socket is not None
-                  else await asyncio.start_server(handle, host, health_port))
-        _print_gateway_health_endpoint(host, health_port)
-        async with server:
-            # A PID claim (or even a reserved port) isn't a successful launch.
-            # Publish before reporting ready, even when nobody polls /health.
-            if binding_home is not None:
-                from nanobot.config.selectors import remember_home_selectors
-
-                while not _gateway_readiness_payload(channels, require_websocket=webui_socket is not None)[0]:
-                    await asyncio.sleep(0.1)
-                remember_home_selectors(binding_home, gateway_instance.config_path, gateway_instance.workspace)
-                binding_home = None
-            await server.serve_forever()
     from nanobot.cron.types import CronJob, CronPayload, CronSchedule
     dream_cfg = config.agents.defaults.dream
     if dream_cfg.enabled:
@@ -1000,6 +1076,7 @@ def _run_claimed_gateway(
         tasks: list[asyncio.Task[Any]] = []
         shutdown_task: asyncio.Task[Any] | None = None
         runtime_tasks: asyncio.Future[list[Any]] | None = None
+        health_thread: threading.Thread | None = None
         ensure_interactive_tty_mode()
         restore_shutdown_handlers = _install_gateway_shutdown_handlers(
             asyncio.get_running_loop(),
@@ -1120,10 +1197,43 @@ def _run_claimed_gateway(
                     name="nanobot-update-stop",
                 ))
             if health_server_enabled:
-                tasks.append(asyncio.create_task(
-                    _health_server(health_host, port),
+                # Let the runtime tasks start before the health server binds,
+                # so a bind/start failure aborts with the same exit path as
+                # the asyncio server did (a thread that dies on bind would
+                # otherwise be invisible).
+                await asyncio.sleep(0)
+                _print_gateway_health_endpoint(health_host, port)
+                # Bind and listen here (in the caller) so a failed bind still
+                # aborts the gateway with the same exit path as the asyncio
+                # server did — a thread that dies on bind would otherwise be
+                # invisible. The thread owns the socket from here on.
+                health_bind_socket = health_socket
+                if health_bind_socket is None:
+                    health_bind_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    health_bind_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    try:
+                        health_bind_socket.bind((health_host, port))
+                        health_bind_socket.listen(64)
+                    except Exception:
+                        health_bind_socket.close()
+                        raise
+                health_thread = threading.Thread(
+                    target=_health_server_thread,
+                    args=(health_host, port),
+                    kwargs=dict(
+                        health_socket=health_bind_socket,
+                        channels=channels,
+                        require_websocket=webui_socket is not None,
+                        health_identity=health_identity,
+                        bus=bus,
+                        binding_home=gateway_instance.home if update_startup is None else None,
+                        gateway_instance=gateway_instance,
+                        shutdown_event=shutdown_event,
+                    ),
                     name="nanobot-health-server",
-                ))
+                    daemon=True,
+                )
+                health_thread.start()
             if open_browser_url:
                 tasks.append(asyncio.create_task(
                     _open_browser_when_ready(),
@@ -1185,6 +1295,11 @@ def _run_claimed_gateway(
                 startup_gate.close()
                 restore_shutdown_handlers()
                 bind_mcp_provider(None)
+                # Wait for the health thread to release its socket before the
+                # process exits, so the next instance can rebind the port.
+                if health_thread is not None:
+                    shutdown_event.set()
+                    health_thread.join(timeout=5.0)
 
     with webui_turn_coordinator.connected():
         if health_server_enabled:
